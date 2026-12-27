@@ -13,11 +13,13 @@
 | `csv` | `.csv` |
 | `pdf` | `.pdf` |
 
-Presets and wildcards such as `'image/*'` never include types that can carry scripts, macros or programs. You can still allow one by naming it, for example `accept: ['image', '.svg']`. These are:
+Presets and wildcards such as `'image/*'` leave out the types most often used to carry scripts, macros or programs. You can still allow one by naming it, for example `accept: ['image', '.svg']`. These are:
 
 - SVG, HTML, XML, JavaScript and CSS
 - old Office files (`.doc`, `.xls`, `.ppt`) and ones with macros (`.docm`, `.xlsm`, `.pptm`)
 - programs and scripts (`.exe`, `.dll`, `.elf`, `.so`, `.dylib`, `.sh`, `.jar`, `.apk`)
+
+Two kinds of file in the presets can still carry them: a PDF can contain scripts, and an OpenDocument file (`.odt`, `.ods`, `.odp`) can contain macros. If that matters to you, list only the types you need, for example `accept: ['.docx', '.txt']`.
 
 Icons (`.ico`), e-books (`.epub`), Markdown (`.md`) and JSON (`.json`) are recognised too, but are in no preset.
 
@@ -32,7 +34,7 @@ The first 4 KB of each file are examined before anything is stored. The client's
 | Value | Meaning | Examples |
 |---|---|---|
 | `signature` | The content identifies this type | PNG, PDF, MP4, most DOCX files |
-| `container` | The content fits a format this type uses, but the exact type comes from the label, or macros could not be ruled out | An old `.doc`, or a DOCX with an unusual layout |
+| `container` | The content fits a format this type uses, but the exact type comes from the label, or macros could not be ruled out | An old `.doc`, any OpenDocument file, or a DOCX with an unusual layout |
 | `heuristic` | The content is consistent with this type, which has no signature | CSV, plain text, some MP3 files |
 | `none` | The content could not be checked | Unknown types, and unknown files with `accept: 'any'` |
 
@@ -57,6 +59,8 @@ app.post('/reports', report, async (req, res) => {
   res.json({ key: file.key });
 });
 ```
+
+This also refuses some valid files: all text and OpenDocument files, and Office files whose list of contents comes last, which is how some tools write XLSX.
 
 ## Types this package does not know
 

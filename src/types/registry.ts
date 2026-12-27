@@ -14,7 +14,7 @@ export interface FileType {
 }
 
 export interface BuiltInType extends FileType {
-  /** Never part of a preset or wildcard, because the format can carry scripts, macros or programs. */
+  /** Never part of a preset or wildcard, because the type exists to carry scripts, macros or programs, or often does. */
   readonly optIn?: boolean;
   /** Plain text with no signature, so the client's label decides between text types. */
   readonly text?: boolean;

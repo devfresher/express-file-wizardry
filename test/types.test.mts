@@ -17,6 +17,8 @@ const resolve = (content: Buffer, accept: Accept, filename = 'file', mimetype = 
   const result = resolveType(content.subarray(0, HEAD_BYTES), { filename, mimetype }, compileAccept(accept));
   return result.ok ? `${result.type.mimetype} ${result.type.extension} ${result.type.verification}` : result.code;
 };
+/** Types whose own bytes never rule out macros, or that share a format with something else. */
+const UNCERTAIN = ['weba', 'odt', 'ods', 'odp'];
 const describeType = (name: string, verification: string) =>
   `${types[name]?.mime} ${types[name]?.extensions[0]} ${verification}`;
 const labelFor = (type: FileType): [string, string] => [`file${type.extensions[0]}`, type.mime];
@@ -28,7 +30,7 @@ describe('every preset', () => {
         const signed = SIGNED[type.name];
         const content = signed ?? UNSIGNED[type.name] ?? SIGNED.webm;
         assert.ok(content, `no fixture for ${type.name}`);
-        const verification = signed ? 'signature' : type.name === 'weba' ? 'container' : 'heuristic';
+        const verification = UNCERTAIN.includes(type.name) ? 'container' : signed ? 'signature' : 'heuristic';
 
         assert.equal(resolve(content, preset, ...labelFor(type)), describeType(type.name, verification));
         assert.match(resolve(exe, preset, ...labelFor(type)), /^TYPE_/, 'a program with this label');
@@ -129,7 +131,42 @@ describe('programs and pages built to look like something else', () => {
         for (const label of ['a.odt', 'a.docx', 'a.zip'])
           assert.equal(resolve(file, ['document', 'archive'], label), 'TYPE_NOT_ALLOWED', `${name} as ${label}`);
     }
-    assert.equal(resolve(zip(odt, ['META-INF/manifest.xml', 'x']), 'document', 'a.odt'), describeType('odt', 'signature'));
+    assert.equal(resolve(zip(odt, ['META-INF/manifest.xml', 'x']), 'document', 'a.odt'), describeType('odt', 'container'));
+  });
+
+  it('are found behind an empty archive or a split marker', () => {
+    const empty = Buffer.concat([text('PK\x05\x06'), Buffer.alloc(18)]);
+    for (const start of [empty, text('PK\x07\x08')]) {
+      for (const name of ['META-INF/MANIFEST.MF', 'AndroidManifest.xml']) {
+        const file = Buffer.concat([start, zip([name, 'x'])]);
+        assert.equal(resolve(file, 'archive', 'a.zip'), 'TYPE_NOT_ALLOWED', name);
+      }
+      const plain = Buffer.concat([start, zip(['notes.txt', 'x'])]);
+      assert.equal(resolve(plain, 'archive', 'a.zip'), describeType('zip', 'signature'));
+    }
+    assert.equal(resolve(empty, 'archive', 'a.zip'), describeType('zip', 'signature'));
+  });
+
+  it('are found behind a byte order mark', () => {
+    for (const page of scripts.slice(1)) {
+      for (const start of [Buffer.from(`\ufeff${page}`), Buffer.from(`\ufeff${page}`, 'utf16le')])
+        assert.match(resolve(tarStartingWith(start), 'archive', 'a.tar'), /^TYPE_/, page);
+    }
+    const movie = Buffer.concat([Buffer.from('\ufeff<mdat><script>alert(1)</script>'), Buffer.alloc(200)]);
+    assert.match(resolve(movie, 'video', 'a.mov'), /^TYPE_/);
+  });
+
+  it('are told apart from archives of files whose names start with MZ', () => {
+    const long = `MZ-${'report-'.repeat(12)}.txt`;
+    for (const name of ['MZ-report-2026.txt', 'MZ', long])
+      assert.equal(resolve(tarStartingWith(text(name)), 'archive', 'a.tar'), describeType('tar', 'signature'), name);
+
+    // Windows reads the position of the program from bytes 60 to 63.
+    const program = Buffer.concat([text('MZ'), Buffer.alloc(98)]);
+    program.writeUInt32LE(1024, 60);
+    const short = text(`MZ${'a'.repeat(60)}`);
+    for (const start of [program, short])
+      assert.equal(resolve(tarStartingWith(start), 'archive', 'a.tar'), 'TYPE_NOT_ALLOWED');
   });
 });
 
@@ -190,8 +227,27 @@ describe('types that share a format', () => {
       for (const list of hidden)
         for (const name of ['a.docx', 'a.zip', 'a'])
           assert.equal(resolve(office(list), ['document', 'archive'], name), 'TYPE_NOT_ALLOWED', name);
+      const twice = zip(['[Content_Types].xml', plain], ['[content_types].xml', macro], ['word/document.xml', 'x']);
+      const cutShort = office(plain + macro);
+      cutShort.writeUInt32LE(plain.length, 18);
+      const inOdt = zip(
+        ['mimetype', 'application/vnd.oasis.opendocument.text'],
+        ['[Content_Types].xml', macro],
+        ['word/vbaProject.bin', 'x'],
+      );
+      for (const file of [twice, cutShort, inOdt])
+        for (const name of ['a.docx', 'a.odt', 'a.zip'])
+          assert.equal(resolve(file, ['document', 'archive'], name), 'TYPE_NOT_ALLOWED', name);
       const capitals = zip(['[Content_Types].xml', plain], ['word/VBAPROJECT.BIN', 'x'], ['word/document.xml', 'x']);
       assert.equal(resolve(capitals, 'document', 'a.docx'), 'TYPE_NOT_ALLOWED');
+    });
+
+    it('do not get files rejected that were written to a stream', () => {
+      // The sizes come after the data, so the header says 0.
+      const file = office(`${plain}PK\x07\x08\x01\x02\x03\x04\xff\0\0\0\xff\0\0\0`);
+      file.writeUInt32LE(0, 18);
+      file.writeUInt32LE(0, 22);
+      assert.equal(resolve(file, 'document', 'a.docx'), describeType('docx', 'signature'));
     });
 
     it('are not ruled out unless the whole list was read', () => {
@@ -232,6 +288,24 @@ describe('types that share a format', () => {
       '<Types><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>',
     );
     assert.equal(resolve(zip(['[Content_Types].xml', list]), 'spreadsheet', 'blob'), describeType('xlsx', 'signature'));
+  });
+
+  it('does not mistake a ZIP of Office files for an Office file', () => {
+    const inner = (SIGNED.docx as Buffer).toString('latin1');
+    for (const file of [
+      zip(['a.docx', inner]),
+      zip(['a.docx', inner], ['b.docx', inner]),
+      zip(['reports/', ''], ['reports/a.docx', inner]),
+    ]) {
+      assert.equal(resolve(file, 'archive', 'reports.zip'), describeType('zip', 'signature'));
+      assert.equal(resolve(file, 'document', 'a.docx'), 'TYPE_NOT_ALLOWED');
+      assert.equal(resolve(file, 'archive', 'tool.jar'), 'TYPE_NOT_ALLOWED');
+    }
+  });
+
+  it('never rules out macros in OpenDocument files', () => {
+    const odt = zip(['mimetype', 'application/vnd.oasis.opendocument.text'], ['Basic/Standard/Module1.xml', 'x']);
+    assert.equal(resolve(odt, 'document', 'a.odt'), describeType('odt', 'container'));
   });
 
   it('believes a ZIP that says it is a program', () => {

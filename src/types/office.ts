@@ -3,6 +3,9 @@ import { constants, inflateRawSync } from 'zlib';
 /** Real lists are a few kilobytes. The limit stops a small file from expanding into a huge one. */
 const MAX_LIST_BYTES = 256 * 1024;
 const DEFLATED = 8;
+// The start of whatever follows an entry's data. XML cannot contain these bytes.
+// eslint-disable-next-line no-control-regex
+const NEXT_RECORD = /PK[\u0001-\u0008]/;
 
 type OfficeType = 'docx' | 'xlsx' | 'pptx' | 'docm' | 'xlsm' | 'pptm';
 
@@ -36,22 +39,30 @@ const inflate = (data: Buffer): { list: Buffer; complete: boolean } => {
 };
 
 /**
+ * An uncompressed list ends where the next part of the ZIP starts. The size in the header is not used: it
+ * is 0 in files written to a stream, and could be set to hide the end of the list.
+ */
+const readStored = (data: Buffer): { list: Buffer; complete: boolean } => {
+  const text = data.toString('latin1');
+  const next = text.search(NEXT_RECORD);
+  const end = text.lastIndexOf('>', next === -1 ? undefined : next) + 1;
+  return { list: data.subarray(0, end), complete: next !== -1 };
+};
+
+/**
  * Reads the list of contents at the start of an Office file, which names its type and any macros.
  * This is the only thing this package ever decompresses. `at` is where the ZIP entry starts.
  */
 export const readContentTypes = (head: Buffer, at: number): OfficeList => {
-  const start = at + 30 + head.readUInt16LE(at + 26) + head.readUInt16LE(at + 28);
-  const end = start + head.readUInt32LE(at + 18);
-  let list = head.subarray(start, end > start ? end : undefined);
-  let complete = end > start && end <= head.length;
-  if (head.readUInt16LE(at + 8) === DEFLATED) {
-    try {
-      ({ list, complete } = inflate(head.subarray(start)));
-    } catch (error) {
-      return { complete: false, suspicious: (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' };
-    }
+  const data = head.subarray(at + 30 + head.readUInt16LE(at + 26) + head.readUInt16LE(at + 28));
+  let result: { list: Buffer; complete: boolean };
+  try {
+    result = head.readUInt16LE(at + 8) === DEFLATED ? inflate(data) : readStored(data);
+  } catch (error) {
+    return { complete: false, suspicious: (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' };
   }
 
+  const { list, complete } = result;
   const text = list.toString('latin1');
   // Plain ASCII in practice. Zero bytes mean UTF-16, and "&#" spells out characters by number.
   if (text.includes('\0') || text.includes('&#')) return { complete, suspicious: true };

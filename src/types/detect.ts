@@ -1,6 +1,6 @@
 import { OfficeList, readContentTypes } from './office';
 import type { TypeName } from './registry';
-import { decodeText, sniffActiveText } from './text';
+import { decodeText, sniffActiveText, startsActive } from './text';
 
 /** How much of each file is examined. Only the list of contents in Office files is ever decompressed. */
 export const HEAD_BYTES = 4100;
@@ -20,12 +20,6 @@ const found = (type: TypeName, possible: readonly TypeName[] = []): Detection =>
   certainty: 'signature',
 });
 const likely = (type: TypeName): Detection => ({ type, possible: [], certainty: 'heuristic' });
-
-/**
- * Whether a file starts like a page or script. Some formats start with bytes the sender can choose, so a
- * file can be valid in such a format and also run.
- */
-const startsActive = (head: Buffer): boolean => sniffActiveText(head.toString('latin1')) !== undefined;
 
 const ascii = (head: Buffer, start: number, length: number): string => head.toString('latin1', start, start + length);
 const startsWith = (head: Buffer, hex: string): boolean =>
@@ -94,16 +88,22 @@ const PACKAGES: readonly (readonly [mime: string, type: TypeName])[] = [
   ['application/epub+zip', 'epub'],
 ];
 
+const WITH_MACROS: readonly TypeName[] = ['docm', 'xlsm', 'pptm'];
+const CONTENT_TYPES = /^\[Content_Types\]\.xml$/i;
+
 const detectZip = (head: Buffer): Detection | undefined => {
-  if (startsWith(head, '504b0506') || startsWith(head, '504b0708')) return found('zip');
-  if (!startsWith(head, '504b0304')) return undefined;
+  // An empty archive or a split marker can come before the first entry.
+  if (!['504b0304', '504b0506', '504b0708'].some((hex) => startsWith(head, hex))) return undefined;
+  const first = head.indexOf('PK\u0003\u0004', 0, 'latin1');
+  if (first === -1) return found('zip');
 
   const names: string[] = [];
   let list: OfficeList | undefined;
-  for (let at = 0; at !== -1 && at + 30 <= head.length; at = head.indexOf('PK\u0003\u0004', at + 4, 'latin1')) {
+  let lists = 0;
+  for (let at = first; at !== -1 && at + 30 <= head.length; at = head.indexOf('PK\u0003\u0004', at + 4, 'latin1')) {
     const name = ascii(head, at + 30, head.readUInt16LE(at + 26));
-    // Only the first: a small file could otherwise make us read the same data many times.
-    if (name === '[Content_Types].xml' && !names.includes(name)) list = readContentTypes(head, at);
+    // Only the first is read: a small file could otherwise make us read the same data many times.
+    if (CONTENT_TYPES.test(name) && ++lists === 1) list = readContentTypes(head, at);
     names.push(name);
   }
 
@@ -111,14 +111,25 @@ const detectZip = (head: Buffer): Detection | undefined => {
   if (names.includes('AndroidManifest.xml')) return found('apk');
   if (names.some((name) => /^META-INF\/MANIFEST\.MF/i.test(name)) || names[0] === 'META-INF/') return found('jar');
 
-  if (names[0] === 'mimetype' && head.readUInt16LE(8) === 0) {
-    // The next entry's "PK" follows the MIME type with nothing in between.
-    const mime = /^application\/[a-z.+-]+/.exec(ascii(head, 38 + head.readUInt16LE(28), 80))?.[0];
-    const type = PACKAGES.find(([name]) => name === mime);
-    if (type) return found(type[1]);
+  // An archive of uncompressed Office files, so the entries that follow are from the file inside.
+  if (/\.(?:(?:doc|xls|ppt)[xm]|od[tsp]|epub|zip)$/i.test(names.find((name) => !name.endsWith('/')) ?? '')) {
+    return found('zip', [...WITH_MACROS, 'jar', 'apk']);
   }
 
-  if (list?.suspicious) return { possible: ['docm', 'xlsm', 'pptm'], certainty: 'signature' };
+  const macros = names.some((name) => /vbaProject\.bin$/i.test(name));
+  // No Office program writes two lists, and each reader would choose its own.
+  const suspicious: Detection = { possible: WITH_MACROS, certainty: 'signature' };
+  if (list?.suspicious || lists > 1) return suspicious;
+
+  if (names[0] === 'mimetype' && head.readUInt16LE(first + 8) === 0) {
+    // The next entry's "PK" follows the MIME type with nothing in between.
+    const mime = /^application\/[a-z.+-]+/.exec(ascii(head, first + 38 + head.readUInt16LE(first + 28), 80))?.[0];
+    const type = PACKAGES.find(([name]) => name === mime)?.[1];
+    if (type && (list || macros)) return suspicious;
+    // OpenDocument uses the same type with and without macros, so they can never be ruled out.
+    if (type) return { type, possible: [], certainty: type === 'epub' ? 'signature' : 'container' };
+  }
+
   const office = list?.type;
   const unsure = (type: TypeName, macroType: TypeName): Detection => ({
     type,
@@ -126,9 +137,8 @@ const detectZip = (head: Buffer): Detection | undefined => {
     certainty: list?.complete ? 'signature' : 'container',
   });
 
-  if (names.includes('[Content_Types].xml') || names.includes('_rels/.rels')) {
+  if (list || names.includes('_rels/.rels')) {
     if (office?.endsWith('m')) return found(office);
-    const macros = names.some((name) => /vbaProject\.bin$/i.test(name));
     if (names.some((name) => name.startsWith('word/'))) return macros ? found('docm') : unsure('docx', 'docm');
     if (names.some((name) => name.startsWith('xl/'))) return macros ? found('xlsm') : unsure('xlsx', 'xlsm');
     if (names.some((name) => name.startsWith('ppt/'))) return macros ? found('pptm') : unsure('pptx', 'pptm');
@@ -195,6 +205,19 @@ const hasTarChecksum = (head: Buffer): boolean => {
   return parseInt(ascii(head, 148, 8).replace(/^[ \0]+/, ''), 8) === sum;
 };
 
+const isTar = (head: Buffer): boolean => ascii(head, 257, 5) === 'ustar' && hasTarChecksum(head);
+
+/**
+ * Whether "MZ" is only how the first file name in a TAR starts. Windows reads the position of the program
+ * from bytes 60 to 63, which in a name are either empty or text, and text gives a position it refuses.
+ */
+const isTarNamedMz = (head: Buffer): boolean => {
+  if (!isTar(head)) return false;
+  const end = head.indexOf(0);
+  const position = head.readUInt32LE(60);
+  return head.subarray(end, 100).every((byte) => byte === 0) && (position === 0 || position >= 0x20202020);
+};
+
 const BMP_HEADER_SIZES = [12, 40, 52, 56, 64, 108, 124];
 
 /** Identifies a file from its first bytes, ignoring its name and declared type. */
@@ -205,7 +228,7 @@ export const detect = (input: Buffer): Detection | undefined => {
   const content = decodeText(head);
   // First, because Windows runs these whatever follows. Two bytes are weak evidence, so ordinary text
   // starting with "MZ" is not treated as a program.
-  if (content === undefined && startsWith(head, '4d5a')) return found('exe');
+  if (content === undefined && startsWith(head, '4d5a') && !isTarNamedMz(head)) return found('exe');
 
   const prefix = PREFIXES.find(([hex]) => startsWith(head, hex));
   if (prefix) return found(prefix[1]);
@@ -231,7 +254,7 @@ export const detect = (input: Buffer): Detection | undefined => {
   if (media) return media;
 
   if (/^BZh[1-9]/.test(form) && ascii(head, 4, 6) === '1AY&SY') return found('bzip2');
-  if (ascii(head, 257, 5) === 'ustar' && hasTarChecksum(head) && !startsActive(head)) return found('tar');
+  if (isTar(head) && !startsActive(head)) return found('tar');
   if (form.startsWith('BM') && head.length >= 18 && BMP_HEADER_SIZES.includes(head.readUInt32LE(14))) return found('bmp');
   if (startsWith(head, '00000100') && head.length >= 6 && head.readUInt16LE(4) > 0) return found('ico');
 

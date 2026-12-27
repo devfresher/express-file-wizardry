@@ -4,21 +4,22 @@ import type { TypeName } from './registry';
 // eslint-disable-next-line no-control-regex
 const BINARY = /[\u0000-\u0008\u000b\u000e-\u001a\u001c-\u001f]/;
 
+/** Reads bytes as text, whether or not they are, in the encoding their byte order mark names. */
+const readText = (head: Buffer): string => {
+  if (head[0] === 0xff && head[1] === 0xfe) return head.subarray(2).toString('utf16le');
+  if (head[0] === 0xfe && head[1] === 0xff) {
+    const even = head.subarray(2, head.length - (head.length % 2));
+    return Buffer.from(even).swap16().toString('utf16le');
+  }
+  return head.toString('latin1', head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0);
+};
+
 /**
  * Decodes the start of a file, or returns undefined if it is not text.
  * Any single-byte encoding is accepted, because spreadsheets still export CSV in legacy ones.
  */
 export const decodeText = (head: Buffer): string | undefined => {
-  let content: string;
-  if (head[0] === 0xff && head[1] === 0xfe) {
-    content = head.subarray(2).toString('utf16le');
-  } else if (head[0] === 0xfe && head[1] === 0xff) {
-    const even = head.subarray(2, head.length - (head.length % 2));
-    content = Buffer.from(even).swap16().toString('utf16le');
-  } else {
-    const start = head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0;
-    content = head.toString('latin1', start);
-  }
+  const content = readText(head);
   return BINARY.test(content) ? undefined : content;
 };
 
@@ -53,3 +54,9 @@ export const sniffActiveText = (content: string): TypeName | undefined => {
   // An SVG root can follow a long DOCTYPE.
   return /<(?:[a-z][\w-]*:)?svg[\s>]/i.test(content) ? 'svg' : 'xml';
 };
+
+/**
+ * Whether a file starts like a page or script, even if binary data follows. Some formats start with bytes
+ * the sender can choose, so a file can be valid in such a format and also run.
+ */
+export const startsActive = (head: Buffer): boolean => sniffActiveText(readText(head)) !== undefined;
