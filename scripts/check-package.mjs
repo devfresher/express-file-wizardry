@@ -63,7 +63,7 @@ try {
   `,
   );
   node('both.mjs');
-  node('-e', `require('express-file-wizardry/testing')`);
+  node('-e', `require('express-file-wizardry/testing'); require('express-file-wizardry/cloudinary')`);
   const missing = node('-e', `try { require('express-file-wizardry/s3'); } catch (error) { console.log(error.message); }`);
   assert.match(missing, /^Cannot find module '@aws-sdk/, 'the S3 packages must stay optional');
   report('import and require', 'same module');
@@ -76,6 +76,7 @@ try {
     'typescript@5',
     '@aws-sdk/client-s3@3',
     '@aws-sdk/lib-storage@3',
+    'cloudinary@2',
     '--ignore-scripts',
     '--no-audit',
     '--no-fund',
@@ -83,13 +84,17 @@ try {
   const source = `
     import express from 'express';
     import { S3Client } from '@aws-sdk/client-s3';
+    import { v2 } from 'cloudinary';
     import { createUploader } from 'express-file-wizardry';
+    import { cloudinary } from 'express-file-wizardry/cloudinary';
     import { s3 } from 'express-file-wizardry/s3';
     import { adapterConformance } from 'express-file-wizardry/testing';
     const storage = s3({ client: new S3Client({}), bucket: 'media' });
     const media = createUploader({ storage }).single('file', { accept: 'video' });
     express().post('/media', media, (req, res) => { res.json(media.get(req).bucket.length); });
     adapterConformance({ adapter: storage, read: async () => undefined });
+    const photo = createUploader({ storage: cloudinary({ client: v2 }) }).single('photo', { accept: 'image' });
+    express().post('/photo', photo, (req, res) => { res.json(photo.get(req).url.length); });
     const avatar = createUploader().single('avatar', { accept: 'image', maxSize: '5mb' });
     express().post('/:id', avatar, (req, res) => { res.json({ id: req.params.id, size: avatar.get(req).buffer.length }); });
   `;
