@@ -37,7 +37,7 @@ const skipPreamble = (content: string): number => {
 
 // Tags the WHATWG MIME sniffing standard treats as HTML.
 const HTML =
-  /^<(?:!doctype\s+html|html|head|script|iframe|h1|div|font|table|a|style|title|b|body|br|p|img|link|meta|form|object|embed)[\s>/]/;
+  /^<(?:!doctype\s+html|html|head|script|iframe|h1|div|font|table|a|style|title|b|body|br|p|img|link|meta|form|object|embed)[\s>/]/i;
 
 /** Recognises text that a browser or shell could run. Undefined means ordinary text. */
 export const sniffActiveText = (content: string): TypeName | undefined => {
