@@ -2,6 +2,15 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 3.0.0 (unreleased)
+
+A rewrite with a new API. A migration guide will come with the release.
+
+- Failed uploads go to your Express error handler, so a route can no longer run by mistake after one.
+- File types are checked from the content of each file, before it is stored.
+- `multer` is the only dependency. Memory and disk storage are included, and cloud storage will be optional.
+- Requires Node.js 22 or later.
+
 ## 2.2.0
 
 The last feature release of version 2. It fixes serious bugs, and some fixes change behaviour, so please read this before upgrading.

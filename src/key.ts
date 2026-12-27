@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { UploadError } from './errors';
+import { UploadError, UploadErrorDetails } from './errors';
 
 const MAX_KEY_BYTES = 1024; // S3's limit
 
@@ -20,8 +20,8 @@ const problemWith = (key: unknown): string | undefined => {
 };
 
 /** Returns the key if it is safe to use as a relative path in any storage, and throws otherwise. */
-export const assertSafeKey = (key: unknown): string => {
+export const assertSafeKey = (key: unknown, about: UploadErrorDetails = {}): string => {
   const problem = problemWith(key);
-  if (problem) throw new UploadError('INVALID_KEY', { cause: new TypeError(`Unsafe storage key: ${problem}`) });
+  if (problem) throw new UploadError('INVALID_KEY', { ...about, cause: new TypeError(`Unsafe storage key: ${problem}`) });
   return key as string;
 };

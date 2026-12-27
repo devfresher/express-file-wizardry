@@ -1,5 +1,7 @@
 # express-file-wizardry
 
+> **Version 3 is being built on this branch and is not released yet.** This page still describes version 2, which is what `npm install express-file-wizardry` gives you. Its code is on the [`2.x` branch](https://github.com/devfresher/express-file-wizardry/tree/2.x).
+
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 `express-file-wizardry` is an Express middleware for handling file uploads with support for different storage types including memory, disk, cloudinary and Amazon S3.

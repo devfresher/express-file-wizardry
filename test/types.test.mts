@@ -239,7 +239,7 @@ describe('cross-check with file-type', () => {
   }
 
   it('agrees on the real files in the repository', () => {
-    assert.equal(detect(fs.readFileSync('tests/data/img1.png'))?.type, 'png');
-    assert.equal(detect(fs.readFileSync('tests/data/rptstdholder.pdf'))?.type, 'pdf');
+    assert.equal(detect(fs.readFileSync('test/data/img1.png'))?.type, 'png');
+    assert.equal(detect(fs.readFileSync('test/data/rptstdholder.pdf'))?.type, 'pdf');
   });
 });

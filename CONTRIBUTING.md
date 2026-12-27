@@ -20,7 +20,8 @@ If you have a suggestion, bug report, or want to contribute code, follow these s
    - Make your changes in the codebase. Ensure your code follows the existing style and conventions.
 
 5. **Test:**
-   - Test your changes to ensure they work as expected. Always write test and make sure all test passes
+   - Add tests for your changes in `test/`, then run `npm test`, `npm run lint` and `npm run format:check`.
+   - Fixes for version 2 go to the `2.x` branch. Everything else goes to `main`.
 
 6. **Commit Changes:**
    - Commit your changes with a descriptive commit message: `git commit -m "Add feature"`.

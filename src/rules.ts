@@ -53,16 +53,20 @@ const TEXT_ALLOWANCE = 1024 ** 2;
 
 const OPTIONS = ['accept', 'maxSize', 'optional', 'allowEmpty', 'key'];
 
+/** Rejects misspelt options, because an ignored limit would go unnoticed. */
+export const assertOptions = (options: object, known: readonly string[], label: string): void => {
+  if (typeof options !== 'object' || options === null) throw new TypeError(`${label}: an object is required`);
+  const unknown = Object.keys(options).find((option) => !known.includes(option));
+  if (unknown !== undefined) throw new TypeError(`${label}: unknown option '${unknown}'. Options are ${known.join(', ')}`);
+};
+
 /** Validates a rule when the route is defined, so mistakes fail at startup and not on a request. */
 export const compileRule = (field: string, rule: FileRule | ArrayRule, multiple: boolean): CompiledRule => {
   if (typeof field !== 'string' || field === '') throw new TypeError('A field name is required');
   try {
     if (typeof rule !== 'object' || rule === null) throw new TypeError('a rule object with accept is required');
 
-    // A misspelt limit would otherwise be ignored without anyone noticing.
-    const known = multiple ? [...OPTIONS, 'maxFiles'] : OPTIONS;
-    const unknown = Object.keys(rule).find((option) => !known.includes(option));
-    if (unknown !== undefined) throw new TypeError(`unknown option '${unknown}'. Options are ${known.join(', ')}`);
+    assertOptions(rule, multiple ? [...OPTIONS, 'maxFiles'] : OPTIONS, 'rule');
 
     const { accept, maxSize = DEFAULT_MAX_SIZE, optional = false, allowEmpty = false, key } = rule;
     const { maxFiles = DEFAULT_MAX_FILES } = rule as ArrayRule;
