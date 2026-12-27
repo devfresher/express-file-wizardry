@@ -95,6 +95,11 @@ try {
     const storage = s3({ client: new S3Client({}), bucket: 'media' });
     const media = createUploader({ storage }).single('file', { accept: 'video' });
     express().post('/media', media, (req, res) => { res.json(media.get(req).bucket.length); });
+    express().post('/legacy', media, (req, res) => {
+      const files = Array.isArray(req.files) ? req.files : Object.values(req.files ?? {}).flat();
+      const buffer: Buffer | undefined = req.file?.buffer;
+      res.json([req.file?.path, req.file?.size, buffer?.length, files.length]);
+    });
     adapterConformance({ adapter: storage, read: async () => undefined });
     const scan = createUploader({ storage: azure({ container: new ContainerClient('https://x.test/uploads') }) }).single('scan', { accept: 'pdf' });
     express().post('/scan', scan, (req, res) => { res.json(scan.get(req).container.length); });
@@ -105,12 +110,7 @@ try {
   `;
   write('esm.mts', source);
   write('cjs.cts', source);
-  for (const [file, module, resolution] of [
-    ['esm.mts', 'nodenext', 'nodenext'],
-    ['cjs.cts', 'nodenext', 'nodenext'],
-    ['esm.mts', 'esnext', 'bundler'],
-    ['cjs.cts', 'commonjs', 'node10'],
-  ]) {
+  const compile = (file, module, resolution, ...options) =>
     node(
       'node_modules/typescript/bin/tsc',
       '--noEmit',
@@ -122,10 +122,24 @@ try {
       module,
       '--moduleResolution',
       resolution,
+      ...options,
       file,
     );
+
+  for (const [file, module, resolution] of [
+    ['esm.mts', 'nodenext', 'nodenext'],
+    ['cjs.cts', 'nodenext', 'nodenext'],
+    ['esm.mts', 'esnext', 'bundler'],
+    ['cjs.cts', 'commonjs', 'node10'],
+  ]) {
+    compile(file, module, resolution);
     report(`TypeScript ${file} with ${resolution}`, 'compiles');
   }
+  compile('esm.mts', 'nodenext', 'nodenext', '--types', 'node');
+  report('TypeScript with a limited types list', 'compiles');
+  npm('install', '@types/multer@2', '--ignore-scripts', '--no-audit', '--no-fund');
+  compile('esm.mts', 'nodenext', 'nodenext');
+  report('TypeScript next to @types/multer', 'compiles');
 
   write(
     'server.mjs',
