@@ -1,6 +1,7 @@
 // Checked by the compiler only (npm run test:types). It is never run.
 import express from 'express';
 import { type FileRule, type StorageAdapter, type UploadedFile, createUploader, disk, memory } from '../dist/index.js';
+import { type CloudinaryOptions, cloudinary } from '../dist/storage/cloudinary.js';
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const isTrue = <T extends true>(): T => true as T;
@@ -54,6 +55,16 @@ const custom = createUploader({
 custom.get({} as express.Request).url.trim();
 // @ts-expect-error not memory storage
 void custom.get({} as express.Request).buffer;
+
+declare const client: CloudinaryOptions['client'];
+const inCloud = createUploader({ storage: cloudinary({ client }) }).single('a', { accept: 'image' });
+inCloud.get({} as express.Request).url.trim();
+const signedOnly = createUploader({ storage: cloudinary({ client, access: 'authenticated' }) }).single('a', {
+  accept: 'image',
+});
+signedOnly.get({} as express.Request).publicId.trim();
+// @ts-expect-error authenticated files have no public url
+void signedOnly.get({} as express.Request).url;
 
 app.post('/users/:id', one, (req, res) => {
   req.params.id.trim();

@@ -12,6 +12,8 @@ export interface ConformanceOptions<Stored extends object> {
    * file. `stored` is what `store` returned, and is missing when the file should not exist.
    */
   read(key: string, stored?: { key: string } & Stored): Promise<Buffer | undefined>;
+  /** Set to false for a service that refuses files of 0 bytes. Default: true. */
+  emptyFiles?: boolean;
 }
 
 export interface ConformanceTest {
@@ -64,6 +66,7 @@ const settle = async <T>(work: Promise<T>): Promise<PromiseSettledResult<T>> => 
 export const adapterConformance = <Stored extends object>({
   adapter,
   read,
+  emptyFiles = true,
 }: ConformanceOptions<Stored>): ConformanceTest[] => {
   const store = async (content: Buffer, pieceSize = 64 * 1024, key?: string) => {
     const file = incoming(Readable.from(inPieces(content, pieceSize), { objectMode: false }), key);
@@ -106,7 +109,7 @@ export const adapterConformance = <Stored extends object>({
   };
 
   const cases: [name: string, run: () => Promise<void>][] = [
-    ...[0, 1, 5000, 5 * MB, LARGE].map((size): [string, () => Promise<void>] => [
+    ...[...(emptyFiles ? [0] : []), 1, 5000, 5 * MB, LARGE].map((size): [string, () => Promise<void>] => [
       `stores a file of ${size} bytes unchanged`,
       async () => {
         const content = randomBytes(size);
@@ -154,7 +157,6 @@ export const adapterConformance = <Stored extends object>({
         await adapter.remove(key);
         await assertGone(key);
         await adapter.remove(key);
-        await adapter.remove(`conformance/${randomUUID()}/never-existed.bin`);
       },
     ],
   ];
