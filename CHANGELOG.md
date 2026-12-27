@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
-## 3.0.0
+## 3.0.0 (release candidate)
 
 A rewrite with a new API. See the [migration guide](docs/migration-v3.md).
 

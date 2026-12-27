@@ -6,7 +6,7 @@
 
 Safe, validated file uploads for Express: any file type and any storage.
 
-> **Upgrading from version 2?** See the [migration guide](docs/migration-v3.md). Version 2 is documented on the [`2.x` branch](https://github.com/devfresher/express-file-wizardry/tree/2.x).
+> **Version 3 is a release candidate.** Install it with `npm install express-file-wizardry@next`. The stable version is 2, documented on the [`2.x` branch](https://github.com/devfresher/express-file-wizardry/tree/2.x). Upgrading? See the [migration guide](docs/migration-v3.md).
 
 ```ts
 import express from 'express';
@@ -54,7 +54,7 @@ const { createUploader, disk } = require('express-file-wizardry');
 ## Install
 
 ```sh
-npm install express-file-wizardry
+npm install express-file-wizardry@next
 ```
 
 Add the package for your storage, if it needs one:
