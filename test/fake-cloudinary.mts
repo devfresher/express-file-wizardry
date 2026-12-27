@@ -41,7 +41,7 @@ export const startFakeCloudinary = async (cloud: string, apiKey: string, secret:
     if (
       api_key !== apiKey ||
       signature !==
-        createHash('sha1')
+        createHash('sha256')
           .update(text + secret)
           .digest('hex')
     )

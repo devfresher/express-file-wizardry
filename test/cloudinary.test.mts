@@ -12,7 +12,7 @@ import { MULTIPART, fileHeader, form, onlyError, post, raw, serve, until } from 
 const fake = await startFakeCloudinary('demo', 'local-key', 'local-secret');
 after(fake.stop);
 // Made-up values for the server above. The SDK chooses between HTTP and HTTPS when it is first loaded.
-process.env.CLOUDINARY_URL = `cloudinary://local-key:local-secret@demo?upload_prefix=${encodeURIComponent(fake.url)}`;
+process.env.CLOUDINARY_URL = `cloudinary://local-key:local-secret@demo?upload_prefix=${encodeURIComponent(fake.url)}&signature_algorithm=sha256`;
 const client = (await import('cloudinary')).default.v2;
 
 const MB = 1024 ** 2;
