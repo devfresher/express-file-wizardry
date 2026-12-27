@@ -1,0 +1,80 @@
+name: Release
+
+# Runs only when a version tag is pushed. It never bumps versions or pushes commits.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      dist-tag: ${{ steps.version.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the tag, branch and version
+        id: version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+          on_branch() {
+            git rev-parse --verify --quiet "origin/$1" >/dev/null && git merge-base --is-ancestor HEAD "origin/$1"
+          }
+          if ! on_branch main && ! on_branch 2.x; then
+            echo "::error::The tagged commit is not on main or 2.x"
+            exit 1
+          fi
+
+          latest="$(npm view express-file-wizardry dist-tags.latest)"
+          case "$version" in
+            *-*) tag=next ;;
+            2.*) case "$latest" in 2.*) tag=latest ;; *) tag=v2 ;; esac ;;
+            *) tag=latest ;;
+          esac
+          echo "dist-tag=$tag" >> "$GITHUB_OUTPUT"
+      - run: npm ci --ignore-scripts
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm test
+      - run: npm audit --omit=dev
+
+  stage:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: npm install --global --ignore-scripts npm@11.21.3
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      # Staged only: a maintainer approves the release on npmjs.com with 2FA.
+      - run: npm stage publish --ignore-scripts --tag "$DIST_TAG"
+        env:
+          DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
