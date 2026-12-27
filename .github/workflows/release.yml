@@ -58,26 +58,32 @@ jobs:
       - run: npm run check:package
       - run: npm run check:docs
       - run: npm audit --omit=dev
+      # The tested package itself is published. The job that may publish installs and builds nothing.
+      - run: mkdir release && npm pack --pack-destination release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: release/*.tgz
+          if-no-files-found: error
+          retention-days: 7
 
   stage:
     needs: verify
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       id-token: write # npm trusted publishing
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
+          name: package
+          path: release
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: npm install --global --ignore-scripts npm@11.21.3
-      - run: npm ci --ignore-scripts
-      - run: npm run build
       # Staged only: a maintainer approves the release on npmjs.com with 2FA.
-      - run: npm stage publish --ignore-scripts --tag "$DIST_TAG"
+      - run: npm stage publish ./release/*.tgz --ignore-scripts --tag "$DIST_TAG"
         env:
           DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
