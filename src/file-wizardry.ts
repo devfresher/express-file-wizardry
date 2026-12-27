@@ -6,9 +6,9 @@ import { S3Client } from '@aws-sdk/client-s3';
 import multerS3 from 'multer-s3';
 import cloudinary from 'cloudinary';
 import cloudinaryStorage from 'multer-storage-cloudinary';
-import { UploadOptions, mimeTypes, storage } from '@src/interfaces';
-import { CloudinaryOptions } from '@src/@types/multer-storage-cloudinary';
-import { CloudinaryStorageTypeOptions } from '@src/interfaces/storage';
+import { UploadOptions, mimeTypes, storage } from './interfaces';
+import { CloudinaryOptions } from './@types/multer-storage-cloudinary';
+import { CloudinaryStorageTypeOptions } from './interfaces/storage';
 
 /**
  * Handles file uploads with various storage options  .
@@ -71,9 +71,9 @@ export class FileWizardry {
       }
 
       // Execute Multer middleware
-      multerUpload(req, res, (err: any) => {
+      multerUpload(req, res, (err: unknown) => {
         if (err) {
-          req.fileValidationError = err;
+          req.fileValidationError = err as Error;
         }
 
         if (req.fileValidationError) {
@@ -103,26 +103,30 @@ export class FileWizardry {
    * @param {storage.DeletionOptions} option - the options for file deletion based on the storage type
    */
   public deleteFile(storageType: storage.StorageType, option: storage.DeletionOptions) {
+    // The unawaited deletions below are a known bug, fixed in 2.2.0.
     switch (storageType) {
       case 'memory':
         this.deleteFileFromMemory();
         break;
-      case 'disk':
+      case 'disk': {
         const { path } = option as storage.DiskDeleteOption;
-        this.deleteFileFromDisk(path);
+        void this.deleteFileFromDisk(path);
         break;
-      case 'amazons3':
+      }
+      case 'amazons3': {
         if (!option) throw new Error('S3 storage options are required. Provide options for S3 storage.');
         const { key, Bucket: bucket } = option as storage.S3DeleteOption;
 
-        this.deleteFileFromS3(key, bucket);
+        void this.deleteFileFromS3(key, bucket);
         break;
-      case 'cloudinary':
+      }
+      case 'cloudinary': {
         if (!option) throw new Error('Cloudinary storage options are required. Provide options for cloudinary storage.');
 
         const { public_id: publicId } = option as storage.CloudinaryDeleteOption;
-        this.deleteFileFromCloudinary(publicId);
+        void this.deleteFileFromCloudinary(publicId);
         break;
+      }
       default:
         throw new Error('Invalid storage type.');
     }
@@ -144,12 +148,13 @@ export class FileWizardry {
       case 'disk':
         this.setDiskStorage(options as DiskStorageOptions);
         break;
-      case 'amazons3':
+      case 'amazons3': {
         if (!options) throw new Error('S3 storage options are required. Provide options for S3 storage.');
 
         const { bucket, ...otherS3Options } = options as storage.S3StorageTypeOptions;
         this.setS3Storage(otherS3Options, bucket);
         break;
+      }
       case 'cloudinary':
         if (!options) throw new Error('Cloudinary storage options are required. Provide options for cloudinary storage.');
 

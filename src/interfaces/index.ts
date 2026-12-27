@@ -1,5 +1,5 @@
-import * as storage from '@src/interfaces/storage';
-import * as mimeTypes from '@src/interfaces/mime';
+import * as storage from './storage';
+import * as mimeTypes from './mime';
 
 export { mimeTypes, storage };
 

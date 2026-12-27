@@ -1,10 +1,9 @@
-import express, { Request } from 'express';
+import express from 'express';
 import request from 'supertest';
 
 import multer from 'multer';
 import multerS3 from 'multer-s3';
 import cloudinary from 'cloudinary';
-import { CloudinaryStorage } from 'multer-storage-cloudinary';
 
 import { FileWizardry, UploadOptions, storage } from '../dist';
 
