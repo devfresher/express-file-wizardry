@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { describe, it } from 'node:test';
+import { fileTypeFromBuffer } from 'file-type';
+import { type Accept, compileAccept } from '../dist/types/accept.js';
+import { HEAD_BYTES, detect } from '../dist/types/detect.js';
+import { ALL_TYPES, type FileType, TYPES, defineFileType } from '../dist/types/registry.js';
+import { resolveType } from '../dist/types/resolve.js';
+import { RISKY, SIGNED, UNSIGNED, cfb, exe, ftyp, zip } from './fixtures.mts';
+
+const PRESETS = ['image', 'video', 'audio', 'document', 'spreadsheet', 'archive', 'csv', 'pdf'] as const;
+const types = TYPES as Record<string, FileType>;
+
+const resolve = (content: Buffer, accept: Accept, filename = 'file', mimetype = 'application/octet-stream') => {
+  const result = resolveType(content.subarray(0, HEAD_BYTES), { filename, mimetype }, compileAccept(accept));
+  return result.ok ? `${result.type.mimetype} ${result.type.extension} ${result.type.verification}` : result.code;
+};
+const describeType = (name: string, verification: string) =>
+  `${types[name]?.mime} ${types[name]?.extensions[0]} ${verification}`;
+const labelFor = (type: FileType): [string, string] => [`file${type.extensions[0]}`, type.mime];
+
+describe('every preset', () => {
+  for (const preset of PRESETS) {
+    for (const type of compileAccept(preset).types) {
+      it(`${preset}: accepts ${type.name}, and rejects it mislabelled or truncated`, () => {
+        const signed = SIGNED[type.name];
+        const content = signed ?? UNSIGNED[type.name] ?? SIGNED.webm;
+        assert.ok(content, `no fixture for ${type.name}`);
+        const verification = signed ? 'signature' : type.name === 'weba' ? 'container' : 'heuristic';
+
+        assert.equal(resolve(content, preset, ...labelFor(type)), describeType(type.name, verification));
+        assert.match(resolve(exe, preset, ...labelFor(type)), /^TYPE_/, 'a program with this label');
+        assert.match(resolve(Buffer.from([0, 1, 2, 3, 0]), preset, ...labelFor(type)), /^TYPE_/, 'junk with this label');
+        if (signed) {
+          assert.match(resolve(signed.subarray(0, 2), preset, ...labelFor(type)), /^TYPE_|heuristic$/);
+          assert.doesNotMatch(resolve(signed.subarray(0, 2), preset, ...labelFor(type)), /signature/);
+        }
+      });
+    }
+  }
+
+  it('never includes types that can carry scripts, macros or programs', () => {
+    const inPresets = new Set(
+      [...PRESETS, 'image/*', 'text/*', 'application/*', 'video/*', 'audio/*'].flatMap((item) =>
+        compileAccept(item as Accept).types.map((type) => type.name),
+      ),
+    );
+    for (const type of ALL_TYPES.filter((candidate) => candidate.optIn)) assert.ok(!inPresets.has(type.name), type.name);
+    for (const name of ['svg', 'html', 'docm', 'xlsm', 'doc', 'xls', 'exe', 'jar']) assert.ok(!inPresets.has(name), name);
+  });
+});
+
+describe('content beats the label', () => {
+  it('uses the real type when the label is wrong but the content is allowed', () => {
+    const [jpeg, png] = [SIGNED.jpeg as Buffer, SIGNED.png as Buffer];
+    assert.equal(resolve(jpeg, 'image', 'photo.png', 'image/png'), 'image/jpeg .jpg signature');
+    assert.equal(resolve(png, 'image', 'evil.exe', 'text/html'), 'image/png .png signature');
+  });
+
+  it('rejects known content that is not allowed, whatever the label', () => {
+    for (const [name, content] of Object.entries(RISKY)) {
+      for (const accept of ['image', 'document', 'csv', 'archive', 'spreadsheet', '.dat', 'application/x-custom'] as const) {
+        assert.match(resolve(content, accept, 'a.png', 'image/png'), /^TYPE_/, `${name} as png for ${accept}`);
+        assert.match(resolve(content, accept, 'a.csv', 'text/csv'), /^TYPE_/, `${name} as csv for ${accept}`);
+        assert.match(resolve(content, accept, 'a.dat', 'application/x-custom'), /^TYPE_/, `${name} as custom for ${accept}`);
+      }
+    }
+  });
+
+  it('accepts risky types when they are named', () => {
+    assert.equal(resolve(RISKY.svg as Buffer, 'image/svg+xml', 'a.svg', 'image/svg+xml'), 'image/svg+xml .svg heuristic');
+    assert.equal(resolve(RISKY.svg as Buffer, ['image', '.svg']), 'image/svg+xml .svg heuristic');
+    assert.equal(resolve(RISKY.docm as Buffer, '.docm', 'a.docx'), describeType('docm', 'signature'));
+  });
+});
+
+describe('types that share a format', () => {
+  it('reports an Office file with no marker in reach as container', () => {
+    const plain = zip(['docProps/app.xml', 'x']);
+    assert.equal(resolve(plain, 'document', 'a.docx'), describeType('docx', 'container'));
+    assert.equal(resolve(plain, ['document', 'archive'], 'a.zip'), describeType('zip', 'signature'));
+    assert.equal(resolve(plain, 'document', 'a.png', 'image/png'), 'TYPE_NOT_ALLOWED');
+  });
+
+  it('handles macros that start beyond the first 4 KB', () => {
+    const late = zip(
+      ['[Content_Types].xml', 'x'],
+      ['word/document.xml', 'x'.repeat(HEAD_BYTES)],
+      ['word/vbaProject.bin', 'x'],
+    );
+    assert.equal(resolve(late, 'document', 'a.docm'), 'TYPE_NOT_ALLOWED');
+    assert.equal(resolve(late, '.docm', 'a.docm'), describeType('docm', 'container'));
+    // Known limit: renamed to .docx, it cannot be told apart without decompressing it.
+    assert.equal(resolve(late, 'document', 'a.docx'), describeType('docx', 'signature'));
+  });
+
+  it('believes a ZIP that says it is a program', () => {
+    const plain = zip(['readme.txt', 'x']);
+    assert.equal(resolve(plain, 'archive', 'tool.jar'), 'TYPE_NOT_ALLOWED');
+    assert.equal(resolve(plain, 'archive', 'files.zip'), describeType('zip', 'signature'));
+  });
+
+  it('never calls an old Office file verified', () => {
+    assert.equal(
+      resolve(cfb, ['.doc', '.xls'], 'a.xls', 'application/vnd.ms-excel'),
+      'application/vnd.ms-excel .xls container',
+    );
+    assert.equal(resolve(cfb, '.doc', 'installer.msi'), 'TYPE_NOT_ALLOWED');
+  });
+
+  it('separates audio from video recordings by label', () => {
+    const [webm, mp4] = [SIGNED.webm as Buffer, SIGNED.mp4 as Buffer];
+    assert.equal(resolve(webm, 'audio', 'blob', 'audio/webm;codecs=opus'), 'audio/webm .weba container');
+    assert.equal(resolve(mp4, 'audio', 'blob', 'audio/mp4'), 'audio/mp4 .m4a container');
+    assert.equal(resolve(webm, 'audio', 'clip.webm', 'video/webm'), 'TYPE_NOT_ALLOWED');
+    assert.equal(resolve(webm, 'video', 'clip.webm', 'video/webm'), 'video/webm .webm signature');
+  });
+
+  it('reads HEIC and AVIF from the compatible brands', () => {
+    assert.match(resolve(ftyp('mif1', 'heic'), 'image'), /heic/);
+    assert.match(resolve(ftyp('mif1', 'avif'), 'image'), /avif/);
+  });
+});
+
+describe('text', () => {
+  const csv = UNSIGNED.csv as Buffer;
+
+  it('accepts CSV however the browser labels it', () => {
+    for (const mime of ['text/csv', 'application/vnd.ms-excel', 'application/octet-stream', 'text/plain', '']) {
+      assert.equal(resolve(csv, 'csv', 'Report.CSV', mime), 'text/csv .csv heuristic', mime);
+    }
+    assert.equal(resolve(csv, 'csv', 'report', 'text/csv'), 'text/csv .csv heuristic');
+  });
+
+  it('accepts UTF-16, byte order marks and legacy encodings', () => {
+    const utf16 = Buffer.from('\ufeffname,city\nZoë,Köln\n', 'utf16le');
+    assert.match(resolve(utf16, 'csv', 'a.csv'), /heuristic/);
+    assert.match(resolve(Buffer.from(utf16).swap16(), 'csv', 'a.csv'), /heuristic/);
+    assert.match(resolve(Buffer.from('\ufeffa,b\n'), 'csv', 'a.csv'), /heuristic/);
+    assert.match(resolve(Buffer.from('name\nZo\xeb\n', 'latin1'), 'csv', 'a.csv'), /heuristic/);
+  });
+
+  it('rejects markup, scripts and binary data labelled as text', () => {
+    for (const content of [
+      '<script>x</script>',
+      '\ufeff  <html>',
+      '<!-- a --> <svg onload=x>',
+      '<?php x ?>',
+      '#!/bin/sh',
+      '<note/>',
+    ]) {
+      assert.match(resolve(Buffer.from(content), ['csv', '.txt'], 'a.csv', 'text/csv'), /^TYPE_/, content);
+      assert.match(
+        resolve(Buffer.from(`\ufeff${content.replace('\ufeff', '')}`, 'utf16le'), 'csv', 'a.csv'),
+        /^TYPE_/,
+        `utf-16 ${content}`,
+      );
+    }
+    assert.equal(resolve(Buffer.from('a,b\n\0\0'), 'csv', 'a.csv'), 'TYPE_MISMATCH');
+  });
+
+  it('does not mistake text for a binary format', () => {
+    for (const content of ['ID3,name\n', 'BM,size\n', 'MZ,code\n', 'abc\nmoov,x\n', 'PK,id\n', 'a < b\n']) {
+      assert.equal(resolve(Buffer.from(content), 'csv', 'a.csv'), 'text/csv .csv heuristic', content);
+    }
+  });
+
+  it('accepts XML with or without a declaration, only when named', () => {
+    assert.match(resolve(Buffer.from('<?xml version="1.0"?><note/>'), '.xml', 'a.xml'), /application\/xml .xml heuristic/);
+    assert.match(resolve(Buffer.from('<note/>'), '.xml', 'a.xml'), /application\/xml .xml heuristic/);
+  });
+});
+
+describe('types without a check', () => {
+  it('says so', () => {
+    const content = Buffer.from([1, 2, 3, 0]);
+    assert.equal(resolve(content, 'application/x-custom', 'a.bin', 'application/x-custom'), 'application/x-custom  none');
+    assert.equal(resolve(content, '.dwg', 'plan.dwg'), 'application/octet-stream .dwg none');
+    assert.equal(resolve(content, '.dwg', 'plan.png', 'image/png'), 'TYPE_NOT_ALLOWED');
+  });
+
+  it("accepts everything with 'any', and still identifies what it can", () => {
+    assert.equal(resolve(Buffer.from([1, 2, 3, 0]), 'any', 'a.png', 'image/png'), 'application/octet-stream  none');
+    assert.equal(resolve(SIGNED.png as Buffer, 'any', 'a.txt', 'text/plain'), 'image/png .png signature');
+    assert.equal(resolve(RISKY.html as Buffer, 'any', 'a.png', 'image/png'), 'text/html .html heuristic');
+    assert.equal(resolve(Buffer.from('hello'), 'any', 'a.png', 'image/png'), 'text/plain .txt heuristic');
+  });
+
+  it('treats an empty file as unchecked', () => {
+    assert.equal(resolve(Buffer.alloc(0), 'csv', 'a.csv'), 'text/csv .csv none');
+    assert.equal(resolve(Buffer.alloc(0), 'csv', 'a.png'), 'TYPE_NOT_ALLOWED');
+  });
+});
+
+describe('custom types', () => {
+  const glb = defineFileType({
+    name: 'glb',
+    mime: 'model/gltf-binary',
+    extensions: ['.GLB'],
+    matches: (head) => head.toString('latin1', 0, 4) === 'glTF',
+  });
+
+  it('uses the matcher, not the label', () => {
+    assert.equal(resolve(Buffer.from('glTF\x02\0\0\0'), glb, 'a.png', 'image/png'), 'model/gltf-binary .glb signature');
+    assert.equal(resolve(Buffer.from('nope\0'), glb, 'a.glb'), 'TYPE_MISMATCH');
+    assert.equal(resolve(SIGNED.png as Buffer, ['image', glb]), 'image/png .png signature');
+  });
+
+  it('rejects bad definitions', () => {
+    const base = { name: 'x', mime: 'a/b', extensions: ['.x'] };
+    assert.throws(() => defineFileType({ ...base, name: '' }), /needs a name/);
+    assert.throws(() => defineFileType({ ...base, mime: 'nope' }), /not a MIME type/);
+    assert.throws(() => defineFileType({ ...base, extensions: ['../x'] }), /not an extension/);
+    assert.throws(() => defineFileType({ ...base, extensions: [] }), /at least one extension/);
+  });
+});
+
+describe('cross-check with file-type', () => {
+  const same: Record<string, string> = {
+    'audio/x-m4a': 'audio/mp4',
+    'application/x-tar': 'application/x-tar',
+    'video/vnd.avi': 'video/x-msvideo',
+    'video/matroska': 'video/x-matroska',
+    'application/x-rar-compressed': 'application/vnd.rar',
+    'video/MP1S': 'video/mpeg',
+    'video/MP2P': 'video/mpeg',
+    'application/x-bzip2': 'application/x-bzip2',
+    'application/java-archive': 'application/java-archive',
+  };
+  for (const [name, content] of Object.entries({ ...SIGNED, exe, elf: RISKY.elf as Buffer })) {
+    it(name, async () => {
+      const theirs = await fileTypeFromBuffer(new Uint8Array(content));
+      const ours = types[detect(content)?.type ?? '']?.mime;
+      assert.equal(ours, types[name]?.mime);
+      const mime = theirs?.mime.split(';')[0] ?? 'nothing';
+      const known = ALL_TYPES.find((type) => type.mime === mime || type.aliases?.includes(mime))?.mime;
+      assert.equal(known ?? same[mime] ?? mime, ours, `file-type says ${mime}`);
+    });
+  }
+
+  it('agrees on the real files in the repository', () => {
+    assert.equal(detect(fs.readFileSync('tests/data/img1.png'))?.type, 'png');
+    assert.equal(detect(fs.readFileSync('tests/data/rptstdholder.pdf'))?.type, 'pdf');
+  });
+});
