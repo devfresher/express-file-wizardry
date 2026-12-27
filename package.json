@@ -14,8 +14,8 @@
     "prepack": "npm run build",
     "test:types": "tsc -p tsconfig.test.json",
     "check:package": "node scripts/check-package.mjs",
-    "pretest:s3": "npm run build",
-    "test:s3": "node --test \"test/docker/s3.test.mts\""
+    "pretest:storage": "npm run build",
+    "test:storage": "node --test \"test/docker/*.test.mts\""
   },
   "repository": {
     "type": "git",
@@ -40,6 +40,7 @@
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1197.0",
     "@aws-sdk/lib-storage": "^3.1197.0",
+    "@azure/storage-blob": "^12.34.0",
     "@eslint/js": "^10.0.1",
     "@types/express": "^4.17.21",
     "@types/multer": "^2.3.0",
@@ -62,8 +63,9 @@
   "peerDependencies": {
     "@aws-sdk/client-s3": "^3.635.0",
     "@aws-sdk/lib-storage": "^3.635.0",
-    "express": "^4.0.0 || ^5.0.0",
-    "cloudinary": "^2.7.0"
+    "@azure/storage-blob": "^12.18.0",
+    "cloudinary": "^2.7.0",
+    "express": "^4.0.0 || ^5.0.0"
   },
   "engines": {
     "node": ">=22"
@@ -72,6 +74,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./azure": {
+      "types": "./dist/storage/azure.d.ts",
+      "default": "./dist/storage/azure.js"
     },
     "./cloudinary": {
       "types": "./dist/storage/cloudinary.d.ts",
@@ -89,6 +95,9 @@
   },
   "typesVersions": {
     "*": {
+      "azure": [
+        "dist/storage/azure.d.ts"
+      ],
       "cloudinary": [
         "dist/storage/cloudinary.d.ts"
       ],
@@ -108,6 +117,9 @@
       "optional": true
     },
     "cloudinary": {
+      "optional": true
+    },
+    "@azure/storage-blob": {
       "optional": true
     }
   }
