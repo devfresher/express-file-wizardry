@@ -9,9 +9,10 @@ fileWizardry.setStorageType('amazons3', {
   secretAccessKey: 'your-secret-key',
   region: 'your-region',
   bucket: 'your-bucket',
+  acl: 'private',
 });
 
-app.post('/upload', fileWizardry.uploadFile({ formats: ['image/jpeg', 'image/png'], fieldName: 'image' }), (req, res) => {
+app.post('/upload', fileWizardry.upload({ formats: ['image/jpeg', 'image/png'], fieldName: 'image' }), (req, res) => {
   if (req.fileValidationError) {
     return res.status(400).json({ error: req.fileValidationError.message });
   }

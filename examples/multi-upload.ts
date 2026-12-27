@@ -8,7 +8,7 @@ const fileWizardry = new FileWizardry();
 fileWizardry.setStorageType('memory');
 
 // Middleware for handling multiple file uploads
-const uploadMiddleware = fileWizardry.uploadFile({
+const uploadMiddleware = fileWizardry.upload({
   formats: ['image/jpeg', 'image/png'],
   fieldName: 'images',
   multiFile: true,

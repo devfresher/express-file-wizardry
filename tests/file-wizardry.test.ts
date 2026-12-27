@@ -2,15 +2,8 @@ import express from 'express';
 import request from 'supertest';
 
 import multer from 'multer';
-import multerS3 from 'multer-s3';
-import cloudinary from 'cloudinary';
 
 import { FileWizardry, UploadOptions, storage } from '../dist';
-
-jest.mock('aws-sdk');
-jest.mock('multer-s3');
-jest.mock('cloudinary');
-jest.mock('multer-storage-cloudinary');
 
 let app: express.Application;
 
@@ -25,10 +18,8 @@ describe('FileWizardry', () => {
   describe('upload', () => {
     const executeUpload = (options: UploadOptions) => {
       app.post('/upload', fileWizardry.upload(options), (req, res) => {
-        const requestWithValidation = req as express.Request & { fileValidationError?: Error; file: { publicUrl: string } };
-
-        if (requestWithValidation.fileValidationError) {
-          return res.status(400).json({ error: requestWithValidation.fileValidationError.message });
+        if (req.fileValidationError) {
+          return res.status(400).json({ error: req.fileValidationError.message });
         }
 
         res.json({ message: 'File uploaded successfully' });
@@ -120,14 +111,6 @@ describe('FileWizardry', () => {
         multiFile: true,
       };
 
-      fileWizardry.setStorageType('cloudinary', {
-        cloud_name: '****',
-        api_key: '*******',
-        api_secret: '******',
-        secure: true,
-        folder: 'file-wizardry',
-      });
-
       executeUpload(uploadOptions);
 
       request(app)
@@ -153,13 +136,7 @@ describe('FileWizardry', () => {
     it('changes the storageType to amazonS3', () => {
       const s3Options = { bucket: 'my', region: 'NG' } as storage.S3StorageTypeOptions;
       fileWizardry.setStorageType('amazons3', s3Options);
-      expect(multerS3).toHaveBeenCalledWith({
-        s3: expect.anything(),
-        bucket: s3Options.bucket,
-        acl: 'public-read',
-        contentType: multerS3.AUTO_CONTENT_TYPE,
-        key: expect.any(Function),
-      });
+      expect(fileWizardry.getStorage().constructor.name).toBe('S3Storage');
     });
 
     it('changes the storageType to cloudinary', () => {
@@ -168,7 +145,7 @@ describe('FileWizardry', () => {
       const fileWizardry = new FileWizardry();
       fileWizardry.setStorageType('cloudinary', { ...cloudinaryOptions, folder });
 
-      expect(cloudinary.v2.config).toHaveBeenCalledWith({ ...cloudinaryOptions, folder });
+      expect(fileWizardry.getStorage().constructor.name).toBe('CloudinaryStorage');
     });
 
     it('throws an error if s3 storage option is not provided', () => {

@@ -1,32 +1,46 @@
-import { Request, Response, RequestHandler, NextFunction } from 'express';
-import multer, { DiskStorageOptions, FileFilterCallback } from 'multer';
+import { randomBytes } from 'crypto';
 import fs from 'fs';
-import aws, { S3 } from 'aws-sdk';
-import { S3Client } from '@aws-sdk/client-s3';
-import multerS3 from 'multer-s3';
-import cloudinary from 'cloudinary';
-import cloudinaryStorage from 'multer-storage-cloudinary';
+import path from 'path';
+import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { NextFunction, Request, RequestHandler, Response } from 'express';
+import multer, { DiskStorageOptions, FileFilterCallback } from 'multer';
+import { CloudinaryStorage } from './cloudinary-storage';
 import { UploadOptions, mimeTypes, storage } from './interfaces';
-import { CloudinaryOptions } from './@types/multer-storage-cloudinary';
-import { CloudinaryStorageTypeOptions } from './interfaces/storage';
+import { createS3Client, createS3Storage } from './s3-storage';
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      /** Set by `FileWizardry.upload()` when the upload failed. Check it before using the files. */
+      fileValidationError?: Error;
+    }
+  }
+}
+
+type UploadedFile = Express.Multer.File;
+
+const DEFAULT_DESTINATION = 'uploads';
 
 /**
- * Handles file uploads with various storage options  .
+ * Handles file uploads with various storage options.
  *
  * @remarks
- * This class provides a flexible and modular approach to handle file uploads in an Express application. It supports different storage types, including memory, disk, and Amazon S3.
+ * This class provides a flexible and modular approach to handle file uploads in an Express application. It supports different storage types, including memory, disk, Amazon S3 and Cloudinary.
  *
  * @public
  * @author Usman Soliu (@devfresher)
- * @version 1.0.0
  */
-
 export class FileWizardry {
   private storage!: multer.StorageEngine;
 
+  private readonly diskFolders = new Set<string>();
+
+  private s3Client?: S3Client;
+
+  private cloudinaryStorage?: CloudinaryStorage;
+
   /**
-   * Constructor for FileMiddleware.
-   *
    * @param initialStorageType - Initial storage type.
    * @param options - Storage options.
    */
@@ -45,6 +59,8 @@ export class FileWizardry {
   /**
    * Middleware for handling file uploads.
    *
+   * Failures are reported on `req.fileValidationError`. The route still runs, so it must check that property.
+   *
    * @public
    * @param options - Upload options.
    * @returns Express middleware for handling file uploads.
@@ -54,42 +70,46 @@ export class FileWizardry {
     const maxSize = options.maxSize || Infinity;
     const fieldName = options.fieldName || (allowMultiple ? 'uploadFiles' : 'uploadFile');
 
+    let engine: multer.StorageEngine | undefined;
     let multerUpload: RequestHandler;
 
     return (req: Request, res: Response, next: NextFunction) => {
-      if (allowMultiple) {
-        multerUpload = multer({
-          storage: this.storage,
+      // setStorageType() may be called after the route is defined, so follow the current engine.
+      if (engine !== this.storage) {
+        engine = this.storage;
+        const instance = multer({
+          storage: engine,
           fileFilter: this.fileFilter(options.formats),
-          limits: { fileSize: maxSize },
-        }).array(fieldName);
-      } else {
-        multerUpload = multer({
-          storage: this.storage,
-          fileFilter: this.fileFilter(options.formats),
-        }).single(fieldName);
+          limits: { fileSize: Math.floor(maxSize) },
+        });
+        multerUpload = allowMultiple ? instance.array(fieldName) : instance.single(fieldName);
       }
+      const currentEngine = engine;
 
-      // Execute Multer middleware
       multerUpload(req, res, (err: unknown) => {
         if (err) {
-          req.fileValidationError = err as Error;
-        }
-
-        if (req.fileValidationError) {
+          const error = err as Error & { code?: string };
+          if (!allowMultiple && error.code === 'LIMIT_FILE_SIZE') {
+            error.message = `File size exceeds the allowed limit of ${maxSize} bytes.`;
+          } else if (error.code === 'LIMIT_UNEXPECTED_FILE') {
+            // multer 2 reworded this message. Keep the one existing apps may be matching.
+            error.message = 'Unexpected field';
+          }
+          req.fileValidationError = error;
+          this.forgetFiles(req);
           return next();
         }
 
-        const files = allowMultiple ? (req.files as unknown as File[]) : ([req.file] as unknown as File[]);
-
-        if (!files || files.some((file) => !file)) {
-          const errorMessage = allowMultiple ? 'No files uploaded.' : 'No file uploaded.';
-          req.fileValidationError = new Error(errorMessage);
-        } else if (!allowMultiple && maxSize && files[0]?.size > maxSize) {
-          const errorMessage = `File size exceeds the allowed limit of ${maxSize} bytes.`;
-          req.fileValidationError = new Error(errorMessage);
+        if (req.fileValidationError) {
+          // Another file in the request was rejected, so do not keep the ones already stored.
+          const stored = this.forgetFiles(req);
+          void this.removeFiles(currentEngine, req, stored).then(() => next());
+          return undefined;
         }
 
+        if (allowMultiple ? !req.files : !req.file) {
+          req.fileValidationError = new Error(allowMultiple ? 'No files uploaded.' : 'No file uploaded.');
+        }
         return next();
       });
     };
@@ -98,34 +118,27 @@ export class FileWizardry {
   /**
    * Deletes a file based on the specified storage type and options.
    *
+   * Invalid options throw immediately. A failed deletion rejects the returned promise.
+   *
    * @public
-   * @param {storage.StorageType} storageType - the type of storage for the file
-   * @param {storage.DeletionOptions} option - the options for file deletion based on the storage type
+   * @param storageType - the type of storage for the file
+   * @param option - the options for file deletion based on the storage type
    */
-  public deleteFile(storageType: storage.StorageType, option: storage.DeletionOptions) {
-    // The unawaited deletions below are a known bug, fixed in 2.2.0.
+  public deleteFile(storageType: storage.StorageType, option: storage.DeletionOptions): Promise<void> {
     switch (storageType) {
       case 'memory':
-        this.deleteFileFromMemory();
-        break;
-      case 'disk': {
-        const { path } = option as storage.DiskDeleteOption;
-        void this.deleteFileFromDisk(path);
-        break;
-      }
+        throw new Error('File in memory storage cannot be deleted.');
+      case 'disk':
+        return this.deleteFileFromDisk((option as storage.DiskDeleteOption).path);
       case 'amazons3': {
         if (!option) throw new Error('S3 storage options are required. Provide options for S3 storage.');
         const { key, Bucket: bucket } = option as storage.S3DeleteOption;
-
-        void this.deleteFileFromS3(key, bucket);
-        break;
+        return this.deleteFileFromS3(key, bucket);
       }
       case 'cloudinary': {
         if (!option) throw new Error('Cloudinary storage options are required. Provide options for cloudinary storage.');
-
         const { public_id: publicId } = option as storage.CloudinaryDeleteOption;
-        void this.deleteFileFromCloudinary(publicId);
-        break;
+        return (this.cloudinaryStorage ?? new CloudinaryStorage({})).destroy(publicId);
       }
       default:
         throw new Error('Invalid storage type.');
@@ -143,7 +156,7 @@ export class FileWizardry {
   public setStorageType(storageType: storage.StorageType, options?: storage.StorageTypeConfiguration): void {
     switch (storageType) {
       case 'memory':
-        this.setMemoryStorage();
+        this.storage = multer.memoryStorage();
         break;
       case 'disk':
         this.setDiskStorage(options as DiskStorageOptions);
@@ -151,143 +164,98 @@ export class FileWizardry {
       case 'amazons3': {
         if (!options) throw new Error('S3 storage options are required. Provide options for S3 storage.');
 
-        const { bucket, ...otherS3Options } = options as storage.S3StorageTypeOptions;
-        this.setS3Storage(otherS3Options, bucket);
+        const { bucket, acl, ...clientOptions } = options as storage.S3StorageTypeOptions;
+        this.s3Client = createS3Client(clientOptions);
+        this.storage = createS3Storage(this.s3Client, bucket, acl);
         break;
       }
       case 'cloudinary':
         if (!options) throw new Error('Cloudinary storage options are required. Provide options for cloudinary storage.');
 
-        this.setCloudinaryStorage(options);
+        this.cloudinaryStorage = new CloudinaryStorage(options as storage.CloudinaryStorageTypeOptions);
+        this.storage = this.cloudinaryStorage;
         break;
       default:
         throw new Error('Invalid storage type.');
     }
   }
 
-  /**
-   * Set the memory storage for file uploads.
-   *
-   * @private
-   * @returns void
-   */
-  private setMemoryStorage(): void {
-    this.storage = multer.memoryStorage();
-  }
+  private setDiskStorage(options?: DiskStorageOptions): void {
+    const configured = options?.destination || DEFAULT_DESTINATION;
+    let destination: DiskStorageOptions['destination'];
 
-  /**
-   * Deletes a file from memory storage.
-   *
-   * @private
-   * @return {void}
-   */
-  private deleteFileFromMemory(): void {
-    throw new Error('File in memory storage cannot be deleted.');
-  }
+    if (typeof configured === 'string') {
+      this.diskFolders.add(path.resolve(configured));
+      destination = configured;
+    } else {
+      destination = (req, file, cb) =>
+        configured(req, file, (error, folder) => {
+          if (!error) this.diskFolders.add(path.resolve(folder));
+          cb(error, folder);
+        });
+    }
 
-  /**
-   * Set the disk storage for file uploads.
-   *
-   * @private
-   * @param diskStorageOption - Disk storage options.
-   * @returns void
-   */
-  private setDiskStorage(diskStorageOption: DiskStorageOptions): void {
     this.storage = multer.diskStorage({
-      destination: diskStorageOption && diskStorageOption.destination ? diskStorageOption.destination : 'uploads',
+      destination,
       filename: (req, file, cb) => {
-        cb(null, Date.now() + '-' + file.originalname);
+        cb(null, `${Date.now()}-${randomBytes(4).toString('hex')}-${file.originalname}`);
       },
     });
   }
 
   /**
-   * Deletes a file from the disk.
-   *
-   * @private
-   * @param {string} filename - the name of the file to be deleted
-   * @param {string} destination - the directory where the file is located (default is 'uploads')
-   * @return {Promise<void>} a Promise that resolves with no value upon successful deletion
+   * `target` may be a file name, the `path` reported on the uploaded file, or relative to `uploads`
+   * as in earlier versions. It must be inside a folder this instance stores files in.
    */
-  private async deleteFileFromDisk(filename: string, destination: string = 'uploads'): Promise<void> {
-    const filePath = `${destination}/${filename}`;
+  private deleteFileFromDisk(target: string): Promise<void> {
+    const folders = this.diskFolders.size > 0 ? [...this.diskFolders] : [path.resolve(DEFAULT_DESTINATION)];
+    const bases = [...folders, path.resolve(DEFAULT_DESTINATION), process.cwd()];
+    const isInside = (file: string) =>
+      folders.some((folder) => {
+        const relative = path.relative(folder, file);
+        return relative !== '' && relative.split(path.sep)[0] !== '..' && !path.isAbsolute(relative);
+      });
 
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
+    const candidates = bases.map((base) => path.resolve(base, target)).filter(isInside);
+    if (candidates.length === 0) throw new Error('The file to delete is outside the upload folder.');
+
+    try {
+      const existing = candidates.find((candidate) => fs.existsSync(candidate));
+      if (existing) fs.unlinkSync(existing);
+      return Promise.resolve();
+    } catch (error) {
+      return Promise.reject(error);
     }
   }
 
-  /**
-   * Set the Amazon S3 storage for file uploads.
-   *
-   * @private
-   * @param options - Amazon S3 options.
-   * @param bucket - S3 bucket name.
-   * @returns void
-   */
-  private setS3Storage(options: aws.S3.ClientConfiguration, bucket: string): void {
-    const s3 = new S3Client([options]);
-    this.storage = multerS3({
-      s3,
-      bucket,
-      acl: 'public-read',
-      contentType: multerS3.AUTO_CONTENT_TYPE,
-      key: (req, file, cb) => {
-        cb(null, Date.now().toString() + '-' + file.originalname);
-      },
-    });
-  }
-
-  /**
-   * Deletes a file from S3.
-   *
-   * @param {string} key - the key of the file to be deleted
-   * @return {Promise<void>} a Promise that resolves when the file is deleted
-   */
   private async deleteFileFromS3(key: string, bucket: string): Promise<void> {
-    const s3 = new S3();
-    const params = {
-      Bucket: bucket,
-      Key: key,
-    };
-
-    await s3.deleteObject(params).promise();
+    this.s3Client ??= new S3Client({});
+    await this.s3Client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
   }
 
-  /**
-   * Sets up Cloudinary as the storage for file uploads.
-   *
-   * @remarks
-   * This method configures Cloudinary storage using the provided options and folder name (optional).
-   *
-   * @private
-   * @param options - Cloudinary configuration options.
-   * @param folder - Optional folder name in Cloudinary where the files will be stored.
-   * @returns void
-   */
-  private setCloudinaryStorage(options: CloudinaryStorageTypeOptions): void {
-    cloudinary.v2.config(options);
-
-    const cloudinaryOptions: CloudinaryOptions = {
-      cloudinary: cloudinary.v2,
-      params: {
-        folder: options.folder,
-        public_id: (req: Request, file: Express.Multer.File) => Date.now().toString() + '-' + file.originalname,
-      },
-    };
-
-    this.storage = cloudinaryStorage(cloudinaryOptions);
+  /** Clears the files from the request and returns the ones that were there. */
+  private forgetFiles(req: Request): UploadedFile[] {
+    const files = Array.isArray(req.files) ? req.files : [];
+    if (req.file) files.push(req.file);
+    if (req.files) req.files = [];
+    req.file = undefined;
+    return files;
   }
 
-  /**
-   * Deletes a file from Cloudinary.
-   *
-   * @private
-   * @param {string} publicId - the public ID of the file to be deleted
-   * @return {Promise<void>} a Promise that resolves when the file is successfully deleted
-   */
-  private async deleteFileFromCloudinary(publicId: string): Promise<void> {
-    await cloudinary.v2.uploader.destroy(publicId);
+  private async removeFiles(engine: multer.StorageEngine, req: Request, files: UploadedFile[]): Promise<void> {
+    const errors: Error[] = [];
+    await Promise.all(
+      files.map(
+        (file) =>
+          new Promise<void>((resolve) => {
+            engine._removeFile(req, file, (error) => {
+              if (error) errors.push(error);
+              resolve();
+            });
+          }),
+      ),
+    );
+    if (errors.length > 0 && req.fileValidationError) Object.assign(req.fileValidationError, { storageErrors: errors });
   }
 
   /**
@@ -298,7 +266,7 @@ export class FileWizardry {
    * @returns Multer file filter callback.
    */
   private fileFilter = (supportedFormats: mimeTypes.UploadMimeType[]) => {
-    return (req: Request, file: Express.Multer.File, cb: FileFilterCallback) => {
+    return (req: Request, file: UploadedFile, cb: FileFilterCallback) => {
       if (!(supportedFormats as string[]).includes(file.mimetype)) {
         const errorMessage = Array.isArray(supportedFormats)
           ? `Invalid file format. Please upload a ${supportedFormats.join(' or ')} file.`
