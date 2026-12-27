@@ -63,6 +63,9 @@ try {
   `,
   );
   node('both.mjs');
+  node('-e', `require('express-file-wizardry/testing')`);
+  const missing = node('-e', `try { require('express-file-wizardry/s3'); } catch (error) { console.log(error.message); }`);
+  assert.match(missing, /^Cannot find module '@aws-sdk/, 'the S3 packages must stay optional');
   report('import and require', 'same module');
 
   npm(
@@ -71,13 +74,22 @@ try {
     '@types/express@5',
     '@types/node@22',
     'typescript@5',
+    '@aws-sdk/client-s3@3',
+    '@aws-sdk/lib-storage@3',
     '--ignore-scripts',
     '--no-audit',
     '--no-fund',
   );
   const source = `
     import express from 'express';
+    import { S3Client } from '@aws-sdk/client-s3';
     import { createUploader } from 'express-file-wizardry';
+    import { s3 } from 'express-file-wizardry/s3';
+    import { adapterConformance } from 'express-file-wizardry/testing';
+    const storage = s3({ client: new S3Client({}), bucket: 'media' });
+    const media = createUploader({ storage }).single('file', { accept: 'video' });
+    express().post('/media', media, (req, res) => { res.json(media.get(req).bucket.length); });
+    adapterConformance({ adapter: storage, read: async () => undefined });
     const avatar = createUploader().single('avatar', { accept: 'image', maxSize: '5mb' });
     express().post('/:id', avatar, (req, res) => { res.json({ id: req.params.id, size: avatar.get(req).buffer.length }); });
   `;

@@ -111,7 +111,7 @@ export const receiveFiles = async (
       throw new UploadError('STORAGE_FAILED', { ...about, cause });
     }
     storedKeys.push(storedKey);
-    return { ...result, ...meta, size: gate.size, key: storedKey };
+    return { ...result, ...meta, size: gate.received, key: storedKey };
   };
 
   const receive = async (part: Express.Multer.File, fail: (error: unknown) => void): Promise<void> => {

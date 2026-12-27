@@ -8,7 +8,8 @@ A rewrite with a new API. A migration guide will come with the release.
 
 - Failed uploads go to your Express error handler, so a route can no longer run by mistake after one.
 - File types are checked from the content of each file, before it is stored.
-- `multer` is the only dependency. Memory and disk storage are included, and cloud storage will be optional.
+- `multer` is the only dependency. Memory and disk storage are included. S3 storage is in `express-file-wizardry/s3`, and needs `@aws-sdk/client-s3` and `@aws-sdk/lib-storage` installed.
+- Files stored in S3 are private by default. Version 2 made them public.
 - Requires Node.js 22 or later.
 
 ## 2.2.0
