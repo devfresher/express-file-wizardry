@@ -1,4 +1,4 @@
-import { readContentTypes } from './office';
+import { OfficeList, readContentTypes } from './office';
 import type { TypeName } from './registry';
 import { decodeText, sniffActiveText } from './text';
 
@@ -10,7 +10,8 @@ export interface Detection {
   readonly type?: TypeName;
   /** More specific types that use the same format, which the bytes seen so far cannot tell apart. */
   readonly possible: readonly TypeName[];
-  readonly certainty: 'signature' | 'heuristic';
+  /** `container` means a more dangerous type using the same format could not be ruled out. */
+  readonly certainty: 'signature' | 'container' | 'heuristic';
 }
 
 const found = (type: TypeName, possible: readonly TypeName[] = []): Detection => ({
@@ -19,6 +20,12 @@ const found = (type: TypeName, possible: readonly TypeName[] = []): Detection =>
   certainty: 'signature',
 });
 const likely = (type: TypeName): Detection => ({ type, possible: [], certainty: 'heuristic' });
+
+/**
+ * Whether a file starts like a page or script. Some formats start with bytes the sender can choose, so a
+ * file can be valid in such a format and also run.
+ */
+const startsActive = (head: Buffer): boolean => sniffActiveText(head.toString('latin1')) !== undefined;
 
 const ascii = (head: Buffer, start: number, length: number): string => head.toString('latin1', start, start + length);
 const startsWith = (head: Buffer, hex: string): boolean =>
@@ -54,7 +61,9 @@ const PREFIXES: readonly (readonly [hex: string, type: TypeName])[] = [
 /** MP4, QuickTime, HEIC, AVIF and 3GP share one container, told apart by its "brand". */
 const detectIsoMedia = (head: Buffer): Detection | undefined => {
   const box = ascii(head, 4, 4);
-  if (box === 'moov' || box === 'mdat' || box === 'wide') return decodeText(head) === undefined ? found('mov') : undefined;
+  if (box === 'moov' || box === 'mdat' || box === 'wide') {
+    return decodeText(head) === undefined && !startsActive(head) ? found('mov') : undefined;
+  }
   if (box !== 'ftyp' || head.length < 12 || head[0] !== 0) return undefined;
 
   const end = Math.min(head.readUInt32BE(0), head.length);
@@ -90,12 +99,17 @@ const detectZip = (head: Buffer): Detection | undefined => {
   if (!startsWith(head, '504b0304')) return undefined;
 
   const names: string[] = [];
-  let office: TypeName | undefined;
+  let list: OfficeList | undefined;
   for (let at = 0; at !== -1 && at + 30 <= head.length; at = head.indexOf('PK\u0003\u0004', at + 4, 'latin1')) {
     const name = ascii(head, at + 30, head.readUInt16LE(at + 26));
-    if (name === '[Content_Types].xml') office ??= readContentTypes(head, at);
+    // Only the first: a small file could otherwise make us read the same data many times.
+    if (name === '[Content_Types].xml' && !names.includes(name)) list = readContentTypes(head, at);
     names.push(name);
   }
+
+  // Before all else, because Java and Android run these whatever else is in the file.
+  if (names.includes('AndroidManifest.xml')) return found('apk');
+  if (names.some((name) => /^META-INF\/MANIFEST\.MF/i.test(name)) || names[0] === 'META-INF/') return found('jar');
 
   if (names[0] === 'mimetype' && head.readUInt16LE(8) === 0) {
     // The next entry's "PK" follows the MIME type with nothing in between.
@@ -104,18 +118,22 @@ const detectZip = (head: Buffer): Detection | undefined => {
     if (type) return found(type[1]);
   }
 
-  if (names.includes('AndroidManifest.xml')) return found('apk');
-  if (names.some((name) => name.startsWith('META-INF/MANIFEST.MF')) || names[0] === 'META-INF/') return found('jar');
+  if (list?.suspicious) return { possible: ['docm', 'xlsm', 'pptm'], certainty: 'signature' };
+  const office = list?.type;
+  const unsure = (type: TypeName, macroType: TypeName): Detection => ({
+    type,
+    possible: [macroType],
+    certainty: list?.complete ? 'signature' : 'container',
+  });
 
   if (names.includes('[Content_Types].xml') || names.includes('_rels/.rels')) {
     if (office?.endsWith('m')) return found(office);
-    // Macros found here are certain, but they can also come later in the file, out of reach.
-    const macros = names.some((name) => name.endsWith('vbaProject.bin'));
-    if (names.some((name) => name.startsWith('word/'))) return macros ? found('docm') : found('docx', ['docm']);
-    if (names.some((name) => name.startsWith('xl/'))) return macros ? found('xlsm') : found('xlsx', ['xlsm']);
-    if (names.some((name) => name.startsWith('ppt/'))) return macros ? found('pptm') : found('pptx', ['pptm']);
+    const macros = names.some((name) => /vbaProject\.bin$/i.test(name));
+    if (names.some((name) => name.startsWith('word/'))) return macros ? found('docm') : unsure('docx', 'docm');
+    if (names.some((name) => name.startsWith('xl/'))) return macros ? found('xlsm') : unsure('xlsx', 'xlsm');
+    if (names.some((name) => name.startsWith('ppt/'))) return macros ? found('pptm') : unsure('pptx', 'pptm');
   }
-  if (office) return found(office, [`${office.slice(0, 3)}m` as TypeName]);
+  if (office) return unsure(office, `${office.slice(0, 3)}m` as TypeName);
   return found('zip', ['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'epub', 'docm', 'xlsm', 'pptm', 'jar', 'apk']);
 };
 
@@ -169,12 +187,25 @@ const detectAudioFrames = (head: Buffer): Detection | undefined => {
   return undefined;
 };
 
+/** The sum of the first 512 bytes, with the eight bytes that hold the sum itself counted as spaces. */
+const hasTarChecksum = (head: Buffer): boolean => {
+  if (head.length < 512) return false;
+  let sum = 8 * 0x20;
+  for (let i = 0; i < 512; i += 1) if (i < 148 || i >= 156) sum += head[i] as number;
+  return parseInt(ascii(head, 148, 8).replace(/^[ \0]+/, ''), 8) === sum;
+};
+
 const BMP_HEADER_SIZES = [12, 40, 52, 56, 64, 108, 124];
 
 /** Identifies a file from its first bytes, ignoring its name and declared type. */
 export const detect = (input: Buffer): Detection | undefined => {
   const head = input.length > HEAD_BYTES ? input.subarray(0, HEAD_BYTES) : input;
   if (head.length === 0) return undefined;
+
+  const content = decodeText(head);
+  // First, because Windows runs these whatever follows. Two bytes are weak evidence, so ordinary text
+  // starting with "MZ" is not treated as a program.
+  if (content === undefined && startsWith(head, '4d5a')) return found('exe');
 
   const prefix = PREFIXES.find(([hex]) => startsWith(head, hex));
   if (prefix) return found(prefix[1]);
@@ -200,15 +231,11 @@ export const detect = (input: Buffer): Detection | undefined => {
   if (media) return media;
 
   if (/^BZh[1-9]/.test(form) && ascii(head, 4, 6) === '1AY&SY') return found('bzip2');
-  if (ascii(head, 257, 5) === 'ustar') return found('tar');
+  if (ascii(head, 257, 5) === 'ustar' && hasTarChecksum(head) && !startsActive(head)) return found('tar');
   if (form.startsWith('BM') && head.length >= 18 && BMP_HEADER_SIZES.includes(head.readUInt32LE(14))) return found('bmp');
   if (startsWith(head, '00000100') && head.length >= 6 && head.readUInt16LE(4) > 0) return found('ico');
 
-  const content = decodeText(head);
-  if (content === undefined) {
-    // Two bytes are weak evidence, so ordinary text starting with "MZ" is not treated as a program.
-    return form.startsWith('MZ') ? found('exe') : detectAudioFrames(head);
-  }
+  if (content === undefined) return detectAudioFrames(head);
   const active = sniffActiveText(content);
   return active && likely(active);
 };

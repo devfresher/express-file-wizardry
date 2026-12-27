@@ -70,7 +70,7 @@ export const resolveType = (head: Buffer, label: FileLabel, accept: CompiledAcce
     return labelled ? accepted(labelled, 'none') : { ok: false, code: 'TYPE_NOT_ALLOWED' };
   }
 
-  const custom = allowed.find((type) => type.matches?.(head));
+  const custom = allowed.find((type) => type.matches?.(head) === true);
   if (custom) return accepted(custom, 'signature');
 
   const rejected: Resolution = { ok: false, code: labelled ? 'TYPE_MISMATCH' : 'TYPE_NOT_ALLOWED' };

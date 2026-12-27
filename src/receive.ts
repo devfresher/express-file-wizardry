@@ -25,8 +25,9 @@ const TEXT_LIMITS = {
   fields: 1000,
   fieldSize: MAX_TEXT_BYTES,
   fieldNameSize: 100,
-  fieldNestingDepth: 10,
-  fieldArrayIndexLimit: 1000,
+  // Kept low, because a few short names could otherwise describe a structure of many megabytes.
+  fieldNestingDepth: 5,
+  fieldArrayIndexLimit: 100,
   headerPairs: 50,
 };
 /** How long a failed upload waits for storage to stop before reporting the error. */
@@ -59,6 +60,8 @@ export const receiveFiles = async (
     const cause = new Error('The request body was already read. Is another body parser or upload running first?');
     throw new UploadError('MALFORMED_BODY', { cause });
   }
+  // The client can leave while earlier middleware is still working. No event would tell us about it now.
+  if (req.destroyed || res.destroyed) throw new UploadError('REQUEST_ABORTED');
 
   const { rules, storage } = plan;
   const received = new Map([...rules.keys()].map((field) => [field, [] as StoredFile[]]));
@@ -151,6 +154,7 @@ export const receiveFiles = async (
     await new Promise<void>((resolve, reject) => {
       let total = 0;
       let text = 0;
+      let parsing = false;
 
       // multer reads the rest of a rejected request before reporting the error. It gets this stream in
       // place of the real request, so that we decide when to stop.
@@ -196,6 +200,7 @@ export const receiveFiles = async (
         limits: TEXT_LIMITS,
         defParamCharset: 'utf8',
         streamHandler(_req: unknown, parser: NodeJS.WritableStream) {
+          parsing = true;
           parser.on('field', (_name: string, value: string) => {
             text += Buffer.byteLength(value);
             if (text > MAX_TEXT_BYTES) fail(new UploadError('TEXT_FIELD_LIMIT'));
@@ -206,7 +211,12 @@ export const receiveFiles = async (
 
       const headers = { 'content-type': req.headers['content-type'], 'transfer-encoding': 'chunked' };
       const standIn = Object.assign(body, { headers }) as unknown as Request;
-      parse(standIn, res, (error?: unknown) => (error ? fail(fromParser(error)) : resolve()));
+      parse(standIn, res, (error?: unknown) => {
+        if (error) return fail(fromParser(error));
+        // multer skips a request whose Content-Type it cannot read, as if there was nothing to do.
+        if (!parsing) return fail(new UploadError('MALFORMED_BODY', { cause: new Error('Invalid Content-Type header') }));
+        return resolve();
+      });
       req.body = standIn.body;
       req.pipe(body);
     });

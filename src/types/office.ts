@@ -16,23 +16,46 @@ const MAIN_PARTS: readonly (readonly [contentType: RegExp, type: OfficeType])[] 
 ];
 const WITH_MACROS = { docx: 'docm', xlsx: 'xlsm', pptx: 'pptm', docm: 'docm', xlsm: 'xlsm', pptm: 'pptm' } as const;
 
+export interface OfficeList {
+  readonly type?: OfficeType;
+  /** The whole list was read, so it would have shown any macros. */
+  readonly complete: boolean;
+  /** Written in a way no Office program does, which could hide macros. */
+  readonly suspicious?: boolean;
+}
+
+const inflate = (data: Buffer): { list: Buffer; complete: boolean } => {
+  const options = { maxOutputLength: MAX_LIST_BYTES };
+  try {
+    return { list: inflateRawSync(data, options), complete: true };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'Z_BUF_ERROR') throw error;
+    // The end is missing, because only the start of the file is available.
+    return { list: inflateRawSync(data, { ...options, finishFlush: constants.Z_SYNC_FLUSH }), complete: false };
+  }
+};
+
 /**
  * Reads the list of contents at the start of an Office file, which names its type and any macros.
  * This is the only thing this package ever decompresses. `at` is where the ZIP entry starts.
  */
-export const readContentTypes = (head: Buffer, at: number): OfficeType | undefined => {
+export const readContentTypes = (head: Buffer, at: number): OfficeList => {
   const start = at + 30 + head.readUInt16LE(at + 26) + head.readUInt16LE(at + 28);
-  let list = head.subarray(start);
+  const end = start + head.readUInt32LE(at + 18);
+  let list = head.subarray(start, end > start ? end : undefined);
+  let complete = end > start && end <= head.length;
   if (head.readUInt16LE(at + 8) === DEFLATED) {
     try {
-      // The end may be missing, because only the start of the file is available.
-      list = inflateRawSync(list, { maxOutputLength: MAX_LIST_BYTES, finishFlush: constants.Z_SYNC_FLUSH });
-    } catch {
-      return undefined;
+      ({ list, complete } = inflate(head.subarray(start)));
+    } catch (error) {
+      return { complete: false, suspicious: (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' };
     }
   }
 
   const text = list.toString('latin1');
+  // Plain ASCII in practice. Zero bytes mean UTF-16, and "&#" spells out characters by number.
+  if (text.includes('\0') || text.includes('&#')) return { complete, suspicious: true };
   const type = MAIN_PARTS.find(([contentType]) => contentType.test(text))?.[1];
-  return type && (/vbaProject/i.test(text) ? WITH_MACROS[type] : type);
+  if (!type) return { complete: false };
+  return { type: /vbaProject/i.test(text) ? WITH_MACROS[type] : type, complete };
 };

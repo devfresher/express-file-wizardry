@@ -1,4 +1,4 @@
-import { createWriteStream } from 'fs';
+import { createWriteStream, existsSync } from 'fs';
 import { mkdir, realpath, rm } from 'fs/promises';
 import { dirname, relative, isAbsolute, resolve, sep } from 'path';
 import { pipeline } from 'stream/promises';
@@ -33,10 +33,20 @@ export const disk = (options: DiskOptions): StorageAdapter<{ path: string }> => 
   };
 
   /** Symbolic links could lead out of the directory even when the path looks right. */
-  const assertRealFolder = async (path: string): Promise<void> => {
-    if (!isInside(await realpath(root), await realpath(dirname(path)))) {
+  const assertRealFolder = async (folder: string): Promise<void> => {
+    if (!isInside(await realpath(root), await realpath(folder))) {
       throw new Error('The storage key leads out of the storage directory through a symbolic link');
     }
+  };
+
+  /** Checks the part that exists before creating the rest, so no folders are created elsewhere. */
+  const createFolder = async (folder: string): Promise<void> => {
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    let existing = folder;
+    while (!existsSync(existing)) existing = dirname(existing);
+    await assertRealFolder(existing);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await assertRealFolder(folder);
   };
 
   return {
@@ -44,8 +54,7 @@ export const disk = (options: DiskOptions): StorageAdapter<{ path: string }> => 
 
     async store({ stream, key }, { signal }) {
       const path = locate(key);
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-      await assertRealFolder(path);
+      await createFolder(dirname(path));
 
       let created = false;
       const output = createWriteStream(path, { flags: 'wx', mode: 0o600 });
@@ -65,7 +74,7 @@ export const disk = (options: DiskOptions): StorageAdapter<{ path: string }> => 
     async remove(key) {
       const path = locate(key);
       try {
-        await assertRealFolder(path);
+        await assertRealFolder(dirname(path));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
         throw error;

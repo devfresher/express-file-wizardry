@@ -157,6 +157,7 @@ const upload = createUploader({
 ```
 
 - Files are private unless your bucket says otherwise.
+- Everything except images, audio, video, PDFs and plain text is stored as a download, so an HTML or SVG file cannot run on your storage domain. Azure storage does the same.
 - `params` adds S3 settings to every file, such as `{ CacheControl: 'max-age=3600' }`.
 - Compatible services work through the client's `endpoint` option. If yours does not support conditional writes, set `overwrite: true`.
 - The credentials need `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload`.
@@ -247,7 +248,7 @@ app.use(onError);
 | `TOO_MANY_FILES` | 400 | More files than the field allows |
 | `UNEXPECTED_FIELD` | 400 | A file in a field you did not define |
 | `MALFORMED_BODY` | 400 | The request could not be read |
-| `TEXT_FIELD_LIMIT` | 400 | Too many text fields, or too much text |
+| `TEXT_FIELD_LIMIT` | 400 | Too many text fields, too much text, or too deeply nested names |
 | `REQUEST_ABORTED` | 400 | The client disconnected |
 | `FILE_TOO_LARGE` | 413 | A file is over `maxSize` |
 | `REQUEST_TOO_LARGE` | 413 | The request is over `maxTotalSize` |
@@ -257,7 +258,7 @@ app.use(onError);
 | `INVALID_KEY` | 500 | Your `key` function returned an unsafe key |
 | `STORAGE_FAILED` | 500 | The storage reported an error |
 
-If your app has its own error class, convert them all in one place. Returning nothing keeps the original error:
+If your app has its own error class, convert them all in one place. `onError` may be async, and returning nothing keeps the original error:
 
 ```ts
 const upload = createUploader({

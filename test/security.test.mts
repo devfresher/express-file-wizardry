@@ -5,6 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { type TestContext, describe, it } from 'node:test';
+import type { RequestHandler } from 'express';
 import { type StorageAdapter, UploadError, createUploader, disk, memory } from '../dist/index.js';
 import { RISKY, SIGNED, exe } from './fixtures.mts';
 import { BOUNDARY, MULTIPART, fileHeader, form, onlyError, post, raw, serve, until } from './server.mts';
@@ -190,6 +191,11 @@ describe('disk', () => {
     assert.equal((await post(app.url, form(['a', png, 'a.png']))).status, 500);
     await assert.rejects(upload.remove('link/keep'));
     assert.deepEqual(filesIn(outside), ['keep']);
+
+    const deep = createUploader({ storage: disk({ directory }), key: () => 'link/made/by/upload/x.png' });
+    const deepApp = await serve(t, deep.single('a', { accept: 'image' }));
+    assert.equal((await post(deepApp.url, form(['a', png, 'a.png']))).status, 500);
+    assert.deepEqual(fs.readdirSync(outside), ['keep'], 'no folders are created outside either');
   });
 
   it('needs a directory', () => {
@@ -297,12 +303,14 @@ describe('denial of service', () => {
       many(1, MB + 1),
       many(5, 300_000),
       [['n'.repeat(101), '1']],
-      [[`a${'[b]'.repeat(11)}`, '1']],
+      [[`a${'[b]'.repeat(6)}`, '1']],
       [['a[1000000000]', '1']],
+      [['a[101]', '1']],
     ];
     for (const parts of cases)
       assert.equal((await post(app.url, form(...parts))).body.code, 'TEXT_FIELD_LIMIT', parts[0]?.[0].slice(0, 40));
     assert.equal((await post(app.url, form(...many(1000, 10)))).status, 200);
+    assert.equal((await post(app.url, form(['a[100][b][c][d][e]', '1']))).status, 200);
   });
 
   it('stops storage and cleans up when the client disconnects', async (t) => {
@@ -354,6 +362,35 @@ describe('failing closed', () => {
     assert.equal(app.handled, 0);
     assert.ok(calls.removed.length <= calls.stored.length);
     assert.equal((await post(app.url, '{}', { 'content-type': 'application/json' })).body.code, 'NOT_MULTIPART');
+  });
+
+  it('does not mistake a broken multipart header for a request without files', async (t) => {
+    const app = await serve(t, createUploader().single('a', { accept: 'image', optional: true }));
+    const body = new Uint8Array(raw([fileHeader('a', 'a.png'), exe])) as Buffer;
+    const types = ['; boundary=boundary;', '; boundary', '; boundary="boundary', '; boundary=a b', ''];
+    for (const [i, type] of types.entries()) {
+      const response = await post(app.url, body, { 'content-type': `multipart/form-data${type}` });
+      assert.equal(`${response.status} ${response.body.code}`, '400 MALFORMED_BODY', type);
+      assert.equal(app.errors.length, i + 1);
+    }
+    assert.equal(app.handled, 0);
+  });
+
+  it('reports a client that left before the upload started', async (t) => {
+    const slow: RequestHandler = (_req, _res, next) => void setTimeout(next, 100);
+    const { calls, storage } = spy();
+    const app = await serve(t, [slow, createUploader({ storage }).single('a', { accept: 'image' })]);
+    const body = raw([fileHeader('a', 'a.png'), png]);
+    for (const sent of [0, 100, body.length]) {
+      app.errors.length = 0;
+      const socket = net.connect(app.port, '127.0.0.1');
+      socket.write(`POST / HTTP/1.1\r\nHost: x\r\nContent-Type: ${MULTIPART}\r\nContent-Length: ${body.length}\r\n\r\n`);
+      socket.write(body.subarray(0, sent));
+      setTimeout(() => socket.destroy(), 20);
+      await until(() => app.errors.length > 0, 1000);
+      assert.equal(onlyError(app).errorCode, 'REQUEST_ABORTED');
+    }
+    assert.deepEqual(calls.stored, []);
   });
 
   it('treats every kind of storage failure as a failure, without leaking details', async (t) => {

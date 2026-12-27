@@ -3,7 +3,7 @@
 ## What this package does
 
 - Checks the content of every file before storing it. See [File types](file-types.md).
-- Limits the size of each file and of the whole request, and the number of files and text fields.
+- Limits the size of each file and of the whole request, the number of files and text fields, and how deeply field names can nest (5 levels, and lists of 100).
 - Stores files under random names. The client's file name is never used as a path.
 - Removes everything it stored if any part of the request fails.
 - Never replaces an existing file, unless you allow it.
@@ -39,6 +39,8 @@ const server = app.listen(3000);
 server.requestTimeout = 30 * 60 * 1000; // 30 minutes
 ```
 
+Your own `key` and `onError` functions have no time limit. If they call another service, give that call a timeout.
+
 If your app is behind a proxy such as nginx, set its size and time limits as well.
 
 ### Serving files safely
@@ -60,7 +62,7 @@ app.get('/files/:key', (req, res, next) => {
 });
 ```
 
-S3 and Azure storage mark HTML, SVG, XML and JavaScript files as downloads. **Cloudinary storage does not.** That matters if you serve Cloudinary from your own domain. Do not accept those types there.
+S3 and Azure storage mark everything except images, audio, video, PDFs and plain text as a download. **Cloudinary and disk storage do not.** For disk, use a route like the one above. If you serve Cloudinary from your own domain, do not accept HTML, SVG or XML there.
 
 ### Treat client values as untrusted
 

@@ -32,8 +32,8 @@ export interface S3File {
 
 /**
  * Streams files to Amazon S3 or a compatible service. Files are private unless your bucket or
- * `params` say otherwise. HTML, SVG and similar files are stored as downloads, so they cannot run
- * as pages on your storage domain.
+ * `params` say otherwise. Everything except images, audio, video, PDFs and plain text is stored as a
+ * download, so that HTML, SVG and similar files cannot run as pages on your storage domain.
  */
 export const s3 = (options: S3Options): StorageAdapter<S3File> => {
   assertOptions(options, ['client', 'bucket', 'overwrite', 'params'], 's3');
@@ -48,7 +48,7 @@ export const s3 = (options: S3Options): StorageAdapter<S3File> => {
     name: 's3',
 
     async store({ stream, key, mimetype, maxSize }) {
-      const disposition = dispositionFor(mimetype);
+      const disposition = dispositionFor(mimetype, params.ContentDisposition);
       // Upload's own abort option is not used. It reports an abort while a request is still running, and
       // that file would then stay in the bucket. When an upload fails so does its stream, and Upload then
       // waits for its requests and deletes the parts.

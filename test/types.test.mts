@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
+import { randomBytes } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { fileTypeFromBuffer } from 'file-type';
 import { type Accept, compileAccept } from '../dist/types/accept.js';
@@ -75,6 +76,63 @@ describe('content beats the label', () => {
   });
 });
 
+describe('programs and pages built to look like something else', () => {
+  const text = (value: string) => Buffer.from(value, 'latin1');
+  /** A TAR header with a valid checksum, whose first bytes are `start`. */
+  const tarStartingWith = (start: Buffer) => {
+    const block = Buffer.alloc(1536);
+    start.copy(block, 0, 0, 100);
+    block.write('ustar\x0000', 257, 'latin1');
+    block.fill(' ', 148, 156);
+    const sum = block.subarray(0, 512).reduce((total, byte) => total + byte, 0);
+    block.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'latin1');
+    return block;
+  };
+  const scripts = [
+    '#!/bin/sh\necho hi\n',
+    '<html><script>alert(1)</script>',
+    '<?php system("id"); ?>',
+    '<svg onload=alert(1)>',
+  ];
+
+  it('are not accepted as archives', () => {
+    for (const start of [exe, ...scripts.map(text)]) {
+      const unsigned = Buffer.concat([start, Buffer.alloc(1000)]);
+      unsigned.write('ustar', 257);
+      for (const file of [unsigned, tarStartingWith(start)])
+        for (const name of ['a.tar', 'a.zip'])
+          assert.match(resolve(file, 'archive', name), /^TYPE_/, String(start.subarray(0, 9)));
+    }
+    assert.equal(resolve(tarStartingWith(text('notes.txt')), 'archive', 'a.tar'), describeType('tar', 'signature'));
+    const signed = tarStartingWith(text('résumé.txt'));
+    assert.equal(resolve(signed, 'archive', 'a.tar'), describeType('tar', 'signature'));
+  });
+
+  it('are not accepted as video', () => {
+    for (const box of ['mdat', 'moov', 'wide']) {
+      const program = Buffer.concat([text(`MZ\x90\0${box}`), Buffer.alloc(200)]);
+      assert.match(resolve(program, 'video', 'a.mov'), /^TYPE_/);
+      assert.match(resolve(Buffer.concat([text(`<a >${box}<script>`), Buffer.alloc(200)]), 'video', 'a.mov'), /^TYPE_/);
+      const old = Buffer.concat([Buffer.from([0x12, 0x34, 0x56, 0x78]), text(box), Buffer.alloc(200)]);
+      assert.equal(resolve(old, 'video', 'a.mov'), describeType('mov', 'signature'));
+    }
+  });
+
+  it('are not accepted as documents', () => {
+    const odt: [string, string] = ['mimetype', 'application/vnd.oasis.opendocument.text'];
+    for (const name of ['META-INF/MANIFEST.MF', 'meta-inf/manifest.mf', 'AndroidManifest.xml']) {
+      for (const file of [
+        zip(odt, [name, 'x']),
+        zip(['word/document.xml', 'x'], ['_rels/.rels', 'x'], [name, 'x']),
+        zip([name, 'x']),
+      ])
+        for (const label of ['a.odt', 'a.docx', 'a.zip'])
+          assert.equal(resolve(file, ['document', 'archive'], label), 'TYPE_NOT_ALLOWED', `${name} as ${label}`);
+    }
+    assert.equal(resolve(zip(odt, ['META-INF/manifest.xml', 'x']), 'document', 'a.odt'), describeType('odt', 'signature'));
+  });
+});
+
 describe('types that share a format', () => {
   it('reports an Office file with no marker in reach as container', () => {
     const plain = zip(['docProps/app.xml', 'x']);
@@ -121,6 +179,42 @@ describe('types that share a format', () => {
       assert.equal(resolve(office(plain), 'document', 'a.docx'), describeType('docx', 'signature'));
       assert.equal(resolve(office(plain), 'document', 'a.docm'), 'TYPE_NOT_ALLOWED');
       assert.equal(resolve(office(plain), '.docm', 'a.docm'), describeType('docm', 'container'));
+    });
+
+    it('cannot be hidden by writing the list in an unusual way', () => {
+      const hidden = [
+        deflateRawSync(`<!--${'x'.repeat(300_000)}-->${macro}`),
+        macro.replaceAll('E', '&#69;'),
+        deflateRawSync(Buffer.from(`\ufeff${macro}`, 'utf16le')),
+      ];
+      for (const list of hidden)
+        for (const name of ['a.docx', 'a.zip', 'a'])
+          assert.equal(resolve(office(list), ['document', 'archive'], name), 'TYPE_NOT_ALLOWED', name);
+      const capitals = zip(['[Content_Types].xml', plain], ['word/VBAPROJECT.BIN', 'x'], ['word/document.xml', 'x']);
+      assert.equal(resolve(capitals, 'document', 'a.docx'), 'TYPE_NOT_ALLOWED');
+    });
+
+    it('are not ruled out unless the whole list was read', () => {
+      const long = deflateRawSync(plain + randomBytes(HEAD_BYTES * 2).toString('hex'));
+      assert.equal(resolve(office(long), 'document', 'a.docx'), describeType('docx', 'container'));
+      const last = zip(['word/document.xml', 'x'], ['_rels/.rels', 'x']);
+      assert.equal(resolve(last, 'document', 'a.docx'), describeType('docx', 'container'));
+    });
+
+    it('cannot be used to keep the processor busy', () => {
+      // Many entries that all point to the same compressed data.
+      const data = deflateRawSync(Buffer.alloc(255_000, 'a'), { level: 9 });
+      const header = zip(['[Content_Types].xml', Buffer.alloc(0)]).subarray(0, 49);
+      const count = Math.floor((HEAD_BYTES - data.length) / header.length);
+      const headers = Array.from({ length: count }, (_, i) => {
+        const copy = Buffer.from(header);
+        copy.writeUInt16LE((count - i - 1) * header.length, 28);
+        return copy;
+      });
+      const file = Buffer.concat([...headers, data]);
+      const start = performance.now();
+      for (let i = 0; i < 100; i += 1) detect(file);
+      assert.ok((performance.now() - start) / 100 < 3);
     });
 
     it('cannot be used to expand a small file into a huge one', () => {
@@ -250,6 +344,12 @@ describe('custom types', () => {
     assert.equal(resolve(Buffer.from('glTF\x02\0\0\0'), glb, 'a.png', 'image/png'), 'model/gltf-binary .glb signature');
     assert.equal(resolve(Buffer.from('nope\0'), glb, 'a.glb'), 'TYPE_MISMATCH');
     assert.equal(resolve(SIGNED.png as Buffer, ['image', glb]), 'image/png .png signature');
+  });
+
+  it('only believes a matcher that returns true', () => {
+    const matches = (async () => false) as unknown as (head: Buffer) => boolean;
+    const type = defineFileType({ name: 'x', mime: 'a/b', extensions: ['.x'], matches });
+    assert.equal(resolve(exe, type, 'a.x'), 'TYPE_NOT_ALLOWED');
   });
 
   it('rejects bad definitions', () => {

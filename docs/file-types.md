@@ -32,7 +32,7 @@ The first 4 KB of each file are examined before anything is stored. The client's
 | Value | Meaning | Examples |
 |---|---|---|
 | `signature` | The content identifies this type | PNG, PDF, MP4, most DOCX files |
-| `container` | The content fits a format this type uses, but the exact type comes from the label | An old `.doc`, or a DOCX with an unusual layout |
+| `container` | The content fits a format this type uses, but the exact type comes from the label, or macros could not be ruled out | An old `.doc`, or a DOCX with an unusual layout |
 | `heuristic` | The content is consistent with this type, which has no signature | CSV, plain text, some MP3 files |
 | `none` | The content could not be checked | Unknown types, and unknown files with `accept: 'any'` |
 
@@ -41,7 +41,8 @@ What this means in practice:
 - **Content wins.** A PNG named `report.pdf` is stored as a PNG if you accept images, and rejected if you only accept PDFs.
 - **Text is checked for markup.** A `.csv` or `.txt` file that starts like HTML, SVG, XML or a script is rejected.
 - **CSV files sent as Excel or as an unknown type are accepted**, because browsers often label them that way. The name must end in `.csv` and the content must be text.
-- **A matching format does not mean a safe file.** A valid PDF can still contain something harmful. See the [security guide](security.md#scanning-for-malware).
+- **A matching format does not mean a safe file.** Even `signature` only means that the first 4 KB look right. A valid PDF can contain something harmful, and a valid image can have a script or another file behind it. See the [security guide](security.md#scanning-for-malware).
+- **Text types are the weakest check.** JavaScript, or HTML that starts after a line of ordinary text, looks like any other text and is accepted as `.txt` or `.csv`.
 
 If you need certainty, check it yourself:
 
@@ -79,4 +80,4 @@ const glb = defineFileType({
 const model = upload.single('model', { accept: glb, maxSize: '100mb' });
 ```
 
-`matches` receives up to the first 4,100 bytes. When it returns true, the file is accepted as this type with `verification: 'signature'`, so make it strict. The first extension is the one used for stored files.
+`matches` receives up to the first 4,100 bytes. It must return `true` itself, not a promise. The file is then accepted as this type with `verification: 'signature'`, so make it strict. The first extension is the one used for stored files.

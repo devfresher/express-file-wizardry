@@ -52,7 +52,8 @@ export interface AzureFile {
 
 /**
  * Streams files to Azure Blob Storage. Files are private unless your container allows public access.
- * HTML, SVG and similar files are stored as downloads, so they cannot run as pages on your storage domain.
+ * Everything except images, audio, video, PDFs and plain text is stored as a download, so that HTML, SVG
+ * and similar files cannot run as pages on your storage domain.
  */
 export const azure = (options: AzureOptions): StorageAdapter<AzureFile> => {
   assertOptions(options, ['container', 'overwrite', 'params'], 'azure');
@@ -68,7 +69,7 @@ export const azure = (options: AzureOptions): StorageAdapter<AzureFile> => {
     name: 'azure',
 
     async store({ stream, key, mimetype }) {
-      const disposition = dispositionFor(mimetype);
+      const disposition = dispositionFor(mimetype, headers.blobContentDisposition);
       // A file only appears once all its blocks are there and have been confirmed, so a failed upload leaves
       // none. The abort signal is not passed on: aborting while Azure confirms could leave a file behind.
       const { etag } = await container.getBlockBlobClient(key).uploadStream(stream, BLOCK_BYTES, BLOCKS_AT_ONCE, {

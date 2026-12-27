@@ -21,7 +21,7 @@ export interface UploaderOptions<S extends StorageAdapter = StorageAdapter> {
   storage?: S;
   /** Chooses where each file is stored. Default: a random name with the right extension. */
   key?: KeyFn;
-  /** Turns an upload error into your app's own error. If it returns nothing, the original is used. */
+  /** Turns an upload error into your app's own error. May be async. If it returns nothing, the original is used. */
   onError?: (error: UploadError, req: Request) => unknown;
 }
 
@@ -98,10 +98,10 @@ export function createUploader(options: UploaderOptions = {}): Uploader<StorageA
 
   const storageOf = new WeakMap<object, StorageAdapter>();
 
-  const toAppError = (error: unknown, req: Request): unknown => {
+  const toAppError = async (error: unknown, req: Request): Promise<unknown> => {
     if (!(error instanceof UploadError) || !onError) return error;
     try {
-      const replacement = onError(error, req);
+      const replacement = await onError(error, req);
       return isUsableError(replacement) ? replacement : error;
     } catch (thrown) {
       return isUsableError(thrown) ? thrown : error;
@@ -156,9 +156,9 @@ export function createUploader(options: UploaderOptions = {}): Uploader<StorageA
           results.set(req, finish(received, req));
           next();
         },
-        (error: unknown) => {
+        async (error: unknown) => {
           discardBody(req, res, maxTotalSize - bytes);
-          next(toAppError(error, req));
+          next(await toAppError(error, req));
         },
       );
     };
