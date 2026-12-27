@@ -153,7 +153,9 @@ try {
     console.log(Math.round(peak / 1024 ** 2));
   `,
   );
-  report('memory growth for a 1gb upload, mb', Number(node('client.mjs')), BUDGET.uploadMemoryMb);
+  // Garbage collection makes a single run vary by about 40mb.
+  const peaks = [1, 2, 3].map(() => Number(node('client.mjs'))).sort((x, y) => x - y);
+  report('memory growth for a 1gb upload, mb', peaks[1], BUDGET.uploadMemoryMb);
 } finally {
   fs.rmSync(project, { recursive: true, force: true });
 }
