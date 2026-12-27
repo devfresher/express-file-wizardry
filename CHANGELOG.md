@@ -4,9 +4,11 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## 3.0.0 (unreleased)
 
-A rewrite with a new API. A migration guide will come with the release.
+A rewrite with a new API. See the [migration guide](docs/migration-v3.md).
 
+- One call sets up a route: `createUploader()` with `single`, `array` or `fields`, and typed files from `.get(req)`.
 - Failed uploads go to your Express error handler, so a route can no longer run by mistake after one.
+- Files are limited to 10 MB by default, and fields to 10 files.
 - File types are checked from the content of each file, before it is stored.
 - `multer` is the only dependency. Memory and disk storage are included. S3 storage is in `express-file-wizardry/s3`, and needs `@aws-sdk/client-s3` and `@aws-sdk/lib-storage` installed. Cloudinary storage is in `express-file-wizardry/cloudinary`, and needs `cloudinary` 2.7 or later.
 - New: Azure Blob Storage, in `express-file-wizardry/azure`. It needs `@azure/storage-blob` installed.

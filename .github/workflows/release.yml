@@ -56,6 +56,7 @@ jobs:
       - run: npm test
       - run: npm run test:storage
       - run: npm run check:package
+      - run: npm run check:docs
       - run: npm audit --omit=dev
 
   stage:

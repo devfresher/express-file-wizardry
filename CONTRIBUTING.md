@@ -21,6 +21,8 @@ If you have a suggestion, bug report, or want to contribute code, follow these s
 
 5. **Test:**
    - Add tests for your changes in `test/`, then run `npm test`, `npm run lint` and `npm run format:check`.
+   - For changes to S3 or Azure storage, also run `npm run test:storage`. It needs Docker, but no cloud account.
+   - If you change the docs, the examples or an option, run `npm run check:docs` after `npm run build`.
    - Fixes for version 2 go to the `2.x` branch. Everything else goes to `main`.
 
 6. **Commit Changes:**

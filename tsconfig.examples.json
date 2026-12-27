@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "rootDir": ".",
+    "noEmit": true,
+    "declaration": false
+  },
+  "include": ["./examples/**/*.ts"]
+}
