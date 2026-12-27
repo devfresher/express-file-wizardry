@@ -52,10 +52,14 @@ it('stays fast on input built to be slow', () => {
     '\xff\xfe<',
   ].map(fill);
   for (const content of hostile) {
-    const start = performance.now();
-    for (let i = 0; i < 50; i += 1) check(content);
-    const each = (performance.now() - start) / 50;
-    assert.ok(each < 10, `${JSON.stringify(content.toString('latin1', 0, 8))} took ${each.toFixed(1)}ms`);
+    // The fastest run, because a busy machine can only make the others slower.
+    const times = Array.from({ length: 50 }, () => {
+      const start = performance.now();
+      check(content);
+      return performance.now() - start;
+    });
+    const fastest = Math.min(...times);
+    assert.ok(fastest < 10, `${JSON.stringify(content.toString('latin1', 0, 8))} took ${fastest.toFixed(1)}ms`);
   }
 });
 

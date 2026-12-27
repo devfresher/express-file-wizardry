@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
 import { randomBytes } from 'node:crypto';
-import { deflateRawSync } from 'node:zlib';
+import zlib, { deflateRawSync } from 'node:zlib';
 import { fileTypeFromBuffer } from 'file-type';
 import { HEAD_BYTES } from '../dist/constants.js';
 import { compileAccept } from '../dist/file-types/accept.js';
@@ -267,7 +267,7 @@ describe('types that share a format', () => {
       assert.equal(resolve(last, 'document', 'a.docx'), describeType('docx', 'container'));
     });
 
-    it('cannot be used to keep the processor busy', () => {
+    it('cannot be used to keep the processor busy', (t) => {
       // Many entries that all point to the same compressed data.
       const data = deflateRawSync(Buffer.alloc(255_000, 'a'), { level: 9 });
       const header = zip(['[Content_Types].xml', Buffer.alloc(0)]).subarray(0, 49);
@@ -278,16 +278,20 @@ describe('types that share a format', () => {
         return copy;
       });
       const file = Buffer.concat([...headers, data]);
-      const start = performance.now();
-      for (let i = 0; i < 100; i += 1) detect(file);
-      assert.ok((performance.now() - start) / 100 < 3);
+      const inflate = t.mock.method(zlib, 'inflateRawSync');
+      detect(file);
+      assert.ok(count > 50, 'the file has many entries');
+      assert.equal(inflate.mock.callCount(), 1);
     });
 
-    it('cannot be used to expand a small file into a huge one', () => {
+    it('cannot be used to expand a small file into a huge one', (t) => {
       const bomb = office(deflateRawSync(Buffer.alloc(3_000_000, 'a')));
-      const start = performance.now();
-      for (let i = 0; i < 100; i += 1) detect(bomb);
-      assert.ok((performance.now() - start) / 100 < 5);
+      const inflate = t.mock.method(zlib, 'inflateRawSync');
+      assert.equal(resolve(bomb, ['document', 'archive'], 'a.docx'), 'TYPE_NOT_ALLOWED');
+      assert.deepEqual(
+        inflate.mock.calls.map(({ error }) => (error as NodeJS.ErrnoException | undefined)?.code),
+        ['ERR_BUFFER_TOO_LARGE'],
+      );
       for (const list of [Buffer.alloc(0), Buffer.from('not deflate'), deflateRawSync(macro).subarray(0, 20)])
         detect(office(list));
     });
