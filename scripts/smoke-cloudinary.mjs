@@ -21,6 +21,8 @@ const png = Buffer.from(
   'base64',
 );
 const storage = cloudinary({ client });
+// Cloudinary refuses some extensions, such as .bin, so the large files are text.
+const text = (bytes) => Buffer.from(randomBytes(bytes / 2).toString('hex'));
 const stored = new Set();
 
 const store = async (adapter, name, content, mimetype, stream = Readable.from([content], { objectMode: false })) => {
@@ -78,8 +80,8 @@ await check('a text file comes back unchanged, whatever its name', async () => {
 });
 
 await check('a file sent in parts comes back unchanged', async () => {
-  const content = randomBytes(8 * MB);
-  const file = await store(storage, 'parts.bin', content, 'application/octet-stream');
+  const content = text(8 * MB);
+  const file = await store(storage, 'parts.txt', content, 'text/plain');
   const { status, content: received } = await download(file.url);
   assert.equal(status, 200);
   assert.ok(received.equals(content), 'the content is different');
@@ -89,7 +91,7 @@ await check('an existing file is not replaced', async () => {
   const first = Buffer.from('first');
   const { key, publicId, url } = await store(storage, 'fixed.txt', first, 'text/plain');
   await assert.rejects(store(storage, 'fixed.txt', Buffer.from('second'), 'text/plain'), /already exists/);
-  await assert.rejects(store(storage, 'fixed.txt', randomBytes(8 * MB), 'text/plain'), /already exists/, 'in parts');
+  await assert.rejects(store(storage, 'fixed.txt', text(8 * MB), 'text/plain'), /already exists/, 'in parts');
   assert.ok(await exists(key), `${publicId} is gone`);
   assert.ok((await download(`${url}?${randomUUID()}`)).content.equals(first), 'the content changed');
 });
@@ -111,13 +113,13 @@ await check('an authenticated file needs a signed URL', async () => {
 await check('an upload that stops halfway leaves nothing behind', async () => {
   const half = Readable.from(
     (async function* () {
-      yield randomBytes(7 * MB);
+      yield text(7 * MB);
       throw new Error('stopped');
     })(),
     { objectMode: false },
   );
-  await assert.rejects(store(storage, 'half.bin', undefined, 'application/octet-stream', half), /stopped/);
-  assert.equal(await exists(`raw/upload/${FOLDER}/half.bin`), false);
+  await assert.rejects(store(storage, 'half.txt', undefined, 'text/plain', half), /stopped/);
+  assert.equal(await exists(`raw/upload/${FOLDER}/half.txt`), false);
 });
 
 await check('PDF files can be opened', async () => {
