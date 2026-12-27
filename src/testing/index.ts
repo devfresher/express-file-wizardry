@@ -3,7 +3,8 @@ import { randomBytes, randomUUID } from 'crypto';
 import type { Request } from 'express';
 import { Readable } from 'stream';
 import { setTimeout as wait } from 'timers/promises';
-import type { IncomingFile, StorageAdapter } from '../storage/adapter';
+import { KB, MB } from '../constants';
+import type { IncomingFile, StorageAdapter } from '../storage/types';
 
 export interface ConformanceOptions<Stored extends object> {
   adapter: StorageAdapter<Stored>;
@@ -21,7 +22,7 @@ export interface ConformanceTest {
   run(): Promise<void>;
 }
 
-const MB = 1024 ** 2;
+const PIECE_BYTES = 64 * KB;
 const LARGE = 11 * MB + 7;
 const TIMEOUT_MS = 30_000;
 
@@ -68,7 +69,7 @@ export const adapterConformance = <Stored extends object>({
   read,
   emptyFiles = true,
 }: ConformanceOptions<Stored>): ConformanceTest[] => {
-  const store = async (content: Buffer, pieceSize = 64 * 1024, key?: string) => {
+  const store = async (content: Buffer, pieceSize = PIECE_BYTES, key?: string) => {
     const file = incoming(Readable.from(inPieces(content, pieceSize), { objectMode: false }), key);
     const result = await settle(adapter.store(file, context()));
     if (result.status === 'rejected') throw result.reason;
@@ -95,7 +96,7 @@ export const adapterConformance = <Stored extends object>({
     const content = randomBytes(after);
     const stream = Readable.from(
       (async function* () {
-        yield* inPieces(content, 64 * 1024);
+        yield* inPieces(content, PIECE_BYTES);
         await wait(20);
         controller.abort(failure);
         throw failure;
@@ -108,57 +109,57 @@ export const adapterConformance = <Stored extends object>({
     await assertGone(file.key);
   };
 
-  const cases: [name: string, run: () => Promise<void>][] = [
-    ...[...(emptyFiles ? [0] : []), 1, 5000, 5 * MB, LARGE].map((size): [string, () => Promise<void>] => [
-      `stores a file of ${size} bytes unchanged`,
-      async () => {
+  const tests: ConformanceTest[] = [
+    ...[...(emptyFiles ? [0] : []), 1, 5000, 5 * MB, LARGE].map((size) => ({
+      name: `stores a file of ${size} bytes unchanged`,
+      async run() {
         const content = randomBytes(size);
         const stored = await store(content);
         await assertStored(content, stored);
         await adapter.remove(stored.key);
       },
-    ]),
-    [
-      'stores a file that arrives in tiny pieces',
-      async () => {
+    })),
+    {
+      name: 'stores a file that arrives in tiny pieces',
+      async run() {
         const content = randomBytes(3000);
         const stored = await store(content, 7);
         await assertStored(content, stored);
         await adapter.remove(stored.key);
       },
-    ],
-    [
-      'accepts keys with folders, spaces and other alphabets',
-      async () => {
+    },
+    {
+      name: 'accepts keys with folders, spaces and other alphabets',
+      async run() {
         const content = randomBytes(100);
         const stored = await store(content, 100, `conformance/${randomUUID()}/a b+c (1) %20 & é 日本.txt`);
         await assertStored(content, stored);
         await adapter.remove(stored.key);
         await assertGone(stored.key);
       },
-    ],
-    [
-      'keeps files stored at the same time apart',
-      async () => {
+    },
+    {
+      name: 'keeps files stored at the same time apart',
+      async run() {
         const contents = Array.from({ length: 8 }, (_, i) => randomBytes(1000 + i));
         const stored = await Promise.all(contents.map((content) => store(content)));
         assert.equal(new Set(stored.map(({ key }) => key)).size, contents.length, 'keys must be unique');
-        await Promise.all(contents.map((content, i) => assertStored(content, stored[i] as { key: string } & Stored)));
+        await Promise.all(stored.map((file, i) => assertStored(contents[i] as Buffer, file)));
         await Promise.all(stored.map(({ key }) => adapter.remove(key)));
       },
-    ],
-    ['leaves nothing behind when an upload fails at the start', () => interrupt(0)],
-    ['leaves nothing behind when an upload fails early', () => interrupt(5000)],
-    ['leaves nothing behind when a large upload fails', () => interrupt(LARGE)],
-    [
-      'removes a file, and accepts that it is already gone',
-      async () => {
+    },
+    { name: 'leaves nothing behind when an upload fails at the start', run: () => interrupt(0) },
+    { name: 'leaves nothing behind when an upload fails early', run: () => interrupt(5000) },
+    { name: 'leaves nothing behind when a large upload fails', run: () => interrupt(LARGE) },
+    {
+      name: 'removes a file, and accepts that it is already gone',
+      async run() {
         const { key } = await store(randomBytes(100));
         await adapter.remove(key);
         await assertGone(key);
         await adapter.remove(key);
       },
-    ],
+    },
   ];
-  return cases.map(([name, run]) => ({ name: `${adapter.name}: ${name}`, run }));
+  return tests.map(({ name, run }) => ({ name: `${adapter.name}: ${name}`, run }));
 };

@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 import type { Readable } from 'stream';
-import type { FileMeta } from '../rules';
+import type { FileMeta } from '../rules/types';
 
 /** A file on its way to storage. Its type has already been checked. */
 export interface IncomingFile extends FileMeta {
@@ -34,3 +34,13 @@ export interface StorageAdapter<Stored extends object = object> {
 
 /** The properties a storage adds to each file. */
 export type StoredBy<S> = S extends StorageAdapter<infer Stored> ? Stored : never;
+
+export interface OverwriteOption {
+  /**
+   * Let a file replace an existing one with the same key. Default: false.
+   *
+   * Be careful with this and fixed keys: if a request fails after its file replaced an older one,
+   * the new file is removed and the old one cannot be brought back.
+   */
+  overwrite?: boolean;
+}

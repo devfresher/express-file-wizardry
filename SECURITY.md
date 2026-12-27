@@ -8,8 +8,14 @@ Report it privately through [GitHub security advisories](https://github.com/devf
 
 ## Supported versions
 
-Fixes are released for the latest published version. Please upgrade before reporting, in case the problem is already fixed.
+| Version | Security fixes |
+|---|---|
+| 3.x | Yes |
+| 2.x | Until six months after 3.0.0 is released |
+| Older | No |
+
+Please check that the problem still exists in the latest release before reporting it.
 
 ## What this package does not do
 
-It does not authenticate users, rate-limit requests or scan files for malware. Your application needs to handle those.
+It does not authenticate users, rate-limit requests or scan files for malware. Your application needs to handle those. The [security guide](docs/security.md) explains how.

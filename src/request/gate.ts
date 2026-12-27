@@ -1,26 +1,23 @@
 import { Transform, TransformCallback } from 'stream';
-import { UploadError, UploadErrorDetails } from './errors';
-import { HEAD_BYTES } from './types/detect';
+import { HEAD_BYTES } from '../constants';
+import { UploadError, UploadErrorDetails } from '../errors';
+import type { ResolvedType } from '../file-types/types';
 
 /**
  * Holds back the start of a file until `check` has approved it, then lets the rest flow through while
  * counting it. Nothing comes out of a file that is rejected.
  */
-export class Gate<T> extends Transform {
+export class Gate extends Transform {
   /** Bytes so far. Not called `size` or `length`: the AWS SDK would take that for the final size. */
   received = 0;
-
-  /** Resolves with the result of `check`, or rejects if the file fails before then. */
-  readonly opened: Promise<T>;
-
+  readonly opened: Promise<ResolvedType>;
   private held: Buffer[] | undefined = [];
-
-  private open!: (result: T) => void;
+  private open!: (type: ResolvedType) => void;
 
   constructor(
     private readonly maxSize: number,
-    private readonly about: UploadErrorDetails,
-    private readonly check: (head: Buffer) => T,
+    private readonly details: UploadErrorDetails,
+    private readonly check: (head: Buffer) => ResolvedType,
   ) {
     super();
     this.opened = new Promise((resolve, reject) => {
@@ -34,19 +31,19 @@ export class Gate<T> extends Transform {
 
   override _transform(chunk: Buffer, _encoding: BufferEncoding, done: TransformCallback): void {
     this.received += chunk.length;
-    if (this.received > this.maxSize) return done(new UploadError('FILE_TOO_LARGE', this.about));
+    if (this.received > this.maxSize) return done(new UploadError('FILE_TOO_LARGE', this.details));
     if (!this.held) return done(null, chunk);
     this.held.push(chunk);
-    return this.received >= HEAD_BYTES ? this.release(done) : done();
+    return this.received >= HEAD_BYTES ? this.release(this.held, done) : done();
   }
 
   override _flush(done: TransformCallback): void {
-    if (this.held) this.release(done);
+    if (this.held) this.release(this.held, done);
     else done();
   }
 
-  private release(done: TransformCallback): void {
-    const head = Buffer.concat(this.held as Buffer[]);
+  private release(held: Buffer[], done: TransformCallback): void {
+    const head = Buffer.concat(held);
     this.held = undefined;
     try {
       this.open(this.check(head));

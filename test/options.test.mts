@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { UPLOAD_ERROR_STATUS, UploadError, type UploadErrorCode, attachCleanupErrors } from '../dist/errors.js';
-import { assertSafeKey, createId } from '../dist/key.js';
-import { compileRule, defaultTotalSize } from '../dist/rules.js';
-import { parseSize } from '../dist/size.js';
-import { compileAccept } from '../dist/types/accept.js';
+import { compileAccept } from '../dist/file-types/accept.js';
+import { compileRule, defaultTotalSize } from '../dist/rules/compile.js';
+import { assertSafeKey } from '../dist/utils/key.js';
+import { parseSize } from '../dist/utils/size.js';
 
 describe('parseSize', () => {
   it('reads numbers and units', () => {
@@ -39,7 +40,7 @@ describe('parseSize', () => {
 
 describe('assertSafeKey', () => {
   it('accepts ordinary keys', () => {
-    for (const key of ['a', 'videos/2026/a.mp4', `${createId()}.png`, 'résumé/日本.pdf', '.hidden', 'a..b/c'])
+    for (const key of ['a', 'videos/2026/a.mp4', `${randomUUID()}.png`, 'résumé/日本.pdf', '.hidden', 'a..b/c'])
       assert.equal(assertSafeKey(key), key);
   });
 

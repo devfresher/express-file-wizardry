@@ -21,6 +21,8 @@ If you have a suggestion, bug report, or want to contribute code, follow these s
 
 5. **Test:**
    - Add tests for your changes in `test/`, then run `npm test`, `npm run lint` and `npm run format:check`.
+   - For changes to S3 or Azure storage, also run `npm run test:storage`. It needs Docker, but no cloud account.
+   - If you change the docs, the examples or an option, run `npm run check:docs` after `npm run build`.
    - Fixes for version 2 go to the `2.x` branch. Everything else goes to `main`.
 
 6. **Commit Changes:**
@@ -33,6 +35,20 @@ If you have a suggestion, bug report, or want to contribute code, follow these s
 8. **Create a Pull Request:**
    - Open a pull request on the [express-file-wizardry repository](https://github.com/devfresher/express-file-wizardry).
    - Provide a clear title and description of your changes.
+
+## Where Things Are
+
+| Folder | What it does |
+|---|---|
+| `src/uploader` | `createUploader` and the Express middleware |
+| `src/request` | Receives one upload: parsing, limits, storing and cleaning up |
+| `src/rules` | Checks and prepares the rule of each field |
+| `src/file-types` | Known types, presets and `accept`. `formats` has the code that recognises each format |
+| `src/storage` | The storage adapters |
+| `src/testing` | Tests for custom storage adapters |
+| `src/utils` | Checks for options, sizes and keys |
+
+Interfaces shared within a folder are in its `types.ts`. Limits used in several places are in `src/constants.ts`, and the rest are at the top of the file that uses them.
 
 ## Code of Conduct
 

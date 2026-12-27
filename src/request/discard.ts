@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'http';
+import { MB } from '../constants';
 
 /** Always read at least this much more, so a client only slightly over a limit still gets a normal response. */
-const MIN_ALLOWANCE = 1024 ** 2;
+const MIN_ALLOWANCE = MB;
 /** How long a client that is cut off has to read the response. */
 const LINGER_MS = 2000;
 

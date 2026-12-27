@@ -204,6 +204,28 @@ describe('keys', () => {
 });
 
 describe('onError', () => {
+  it('may be async, and cannot crash the process by failing', async (t) => {
+    const teapot = Object.assign(new Error('nope'), { status: 418 });
+    const cases: [() => Promise<unknown>, number][] = [
+      [() => Promise.reject(teapot), 418],
+      [() => Promise.resolve(teapot), 418],
+      [() => Promise.resolve(undefined), 415],
+      [() => Promise.reject(undefined), 415],
+    ];
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', listener);
+    t.after(() => process.off('unhandledRejection', listener));
+    for (const [onError, status] of cases) {
+      const app = await serve(t, createUploader({ onError }).single('a', { accept: 'image' }));
+      assert.equal((await post(app.url, form(['a', pdf, 'a.png']))).status, status);
+      assert.ok(!(app.errors[0] instanceof Promise));
+      onlyError(app);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(unhandled, []);
+  });
+
   it('replaces the error, and can never turn a failure into a success', async (t) => {
     class AppError extends Error {
       status = 422;

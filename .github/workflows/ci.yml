@@ -70,6 +70,10 @@ jobs:
       - run: npm run build
       # Install size, load time, memory, and use from CommonJS, ES modules and TypeScript.
       - run: npm run check:package
+      # Compiles the examples and README snippets, and compares the reference tables with the code.
+      - run: npm run check:docs
+      - run: npm install --no-save --ignore-scripts express@5 @types/express@5
+      - run: npm run check:docs
 
   audit:
     runs-on: ubuntu-latest

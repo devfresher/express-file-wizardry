@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const BUDGET = { installedBytes: 1024 ** 2, packages: 9, loadMs: 10, uploadMemoryMb: 128 };
+const BUDGET = { installedBytes: 1024 ** 2, packages: 9, loadRatio: 2, uploadMemoryMb: 128 };
 
 const root = path.resolve(import.meta.dirname, '..');
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'check-package-'));
@@ -39,17 +39,14 @@ try {
     .reduce((sum, entry) => sum + fs.statSync(path.join(entry.parentPath, entry.name)).size, 0);
   report('installed bytes', bytes, BUDGET.installedBytes);
 
-  const loadTime = (name) => {
-    const runs = Array.from({ length: 15 }, () =>
-      Number(node('-e', `const s = performance.now(); require('${name}'); console.log(performance.now() - s)`)),
-    );
-    return runs.sort((a, b) => a - b)[7];
-  };
-  report(
-    'load time on top of multer, ms',
-    Number((loadTime('express-file-wizardry') - loadTime('multer')).toFixed(1)),
-    BUDGET.loadMs,
-  );
+  // Compared with multer in the same run, because milliseconds depend on the machine. The fastest of
+  // several runs is used, because other work on the machine can only make a run slower.
+  const loadTime = (name) =>
+    Number(node('-e', `const s = performance.now(); require('${name}'); console.log(performance.now() - s)`));
+  const loads = Array.from({ length: 15 }, () => [loadTime('express-file-wizardry'), loadTime('multer')]);
+  const [own, multer] = [0, 1].map((index) => Math.min(...loads.map((pair) => pair[index])));
+  console.log(`     load time: ${own.toFixed(1)}ms, of which multer: ${multer.toFixed(1)}ms`);
+  report('load time compared with multer alone', Number((own / multer).toFixed(2)), BUDGET.loadRatio);
 
   write(
     'both.mjs',

@@ -1,0 +1,28 @@
+import type { TypeName } from '../registry';
+
+export const SIGNATURES: readonly (readonly [hex: string, type: TypeName])[] = [
+  ['ffd8ff', 'jpeg'],
+  ['89504e470d0a1a0a', 'png'],
+  ['474946383761', 'gif'],
+  ['474946383961', 'gif'],
+  ['49492a00', 'tiff'],
+  ['4d4d002a', 'tiff'],
+  ['255044462d', 'pdf'],
+  ['7b5c727466', 'rtf'],
+  ['664c6143', 'flac'],
+  ['49443302', 'mp3'],
+  ['49443303', 'mp3'],
+  ['49443304', 'mp3'],
+  ['000001ba', 'mpeg'],
+  ['000001b3', 'mpeg'],
+  ['1f8b08', 'gzip'],
+  ['377abcaf271c', '7z'],
+  ['526172211a07', 'rar'],
+  ['fd377a585a00', 'xz'],
+  ['7f454c46', 'elf'],
+  ['feedface', 'macho'],
+  ['feedfacf', 'macho'],
+  ['cefaedfe', 'macho'],
+  ['cffaedfe', 'macho'],
+  ['cafebabe', 'macho'],
+];
