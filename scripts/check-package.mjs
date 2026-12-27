@@ -63,7 +63,10 @@ try {
   `,
   );
   node('both.mjs');
-  node('-e', `require('express-file-wizardry/testing'); require('express-file-wizardry/cloudinary')`);
+  node(
+    '-e',
+    `require('express-file-wizardry/testing'); require('express-file-wizardry/cloudinary'); require('express-file-wizardry/azure')`,
+  );
   const missing = node('-e', `try { require('express-file-wizardry/s3'); } catch (error) { console.log(error.message); }`);
   assert.match(missing, /^Cannot find module '@aws-sdk/, 'the S3 packages must stay optional');
   report('import and require', 'same module');
@@ -77,6 +80,7 @@ try {
     '@aws-sdk/client-s3@3',
     '@aws-sdk/lib-storage@3',
     'cloudinary@2',
+    '@azure/storage-blob@12',
     '--ignore-scripts',
     '--no-audit',
     '--no-fund',
@@ -84,8 +88,10 @@ try {
   const source = `
     import express from 'express';
     import { S3Client } from '@aws-sdk/client-s3';
+    import { ContainerClient } from '@azure/storage-blob';
     import { v2 } from 'cloudinary';
     import { createUploader } from 'express-file-wizardry';
+    import { azure } from 'express-file-wizardry/azure';
     import { cloudinary } from 'express-file-wizardry/cloudinary';
     import { s3 } from 'express-file-wizardry/s3';
     import { adapterConformance } from 'express-file-wizardry/testing';
@@ -93,6 +99,8 @@ try {
     const media = createUploader({ storage }).single('file', { accept: 'video' });
     express().post('/media', media, (req, res) => { res.json(media.get(req).bucket.length); });
     adapterConformance({ adapter: storage, read: async () => undefined });
+    const scan = createUploader({ storage: azure({ container: new ContainerClient('https://x.test/uploads') }) }).single('scan', { accept: 'pdf' });
+    express().post('/scan', scan, (req, res) => { res.json(scan.get(req).container.length); });
     const photo = createUploader({ storage: cloudinary({ client: v2 }) }).single('photo', { accept: 'image' });
     express().post('/photo', photo, (req, res) => { res.json(photo.get(req).url.length); });
     const avatar = createUploader().single('avatar', { accept: 'image', maxSize: '5mb' });

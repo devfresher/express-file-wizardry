@@ -54,8 +54,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
-      # Runs an S3-compatible server in Docker. No cloud account is involved.
-      - run: npm run test:s3
+      # Runs local versions of S3 and Azure Storage in Docker. No cloud account is involved.
+      - run: npm run test:storage
 
   package:
     runs-on: ubuntu-latest

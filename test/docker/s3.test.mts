@@ -1,4 +1,4 @@
-// Runs against RustFS, an S3-compatible server, in Docker: npm run test:s3
+// Runs against RustFS, an S3-compatible server, in Docker: npm run test:storage
 import {
   CreateBucketCommand,
   GetObjectCommand,
@@ -28,7 +28,7 @@ const MB = 1024 ** 2;
 const png = SIGNED.png as Buffer;
 
 const env = { RUSTFS_ACCESS_KEY: credentials.accessKeyId, RUSTFS_SECRET_KEY: credentials.secretAccessKey };
-const { url: endpoint, stop } = await startContainer(IMAGE, 9000, env, '/health');
+const { url: endpoint, stop } = await startContainer(IMAGE, { port: 9000, env, ready: { path: '/health', status: 200 } });
 const client = new S3Client({ endpoint, region: 'us-east-1', forcePathStyle: true, credentials, maxAttempts: 8 });
 const storage = s3({ client, bucket: Bucket });
 after(() => {
