@@ -89,6 +89,9 @@ const PACKAGES: readonly (readonly [mime: string, type: TypeName])[] = [
 ];
 
 const WITH_MACROS: readonly TypeName[] = ['docm', 'xlsm', 'pptm'];
+const FOLDERS = { 'word/': 'docx', 'xl/': 'xlsx', 'ppt/': 'pptx' } as const;
+const OFFICE_FILE = /\.(?:(?:do[ct]|xl[sta]|pp[tsa]|pot)[xm]|od[tsp]|epub|zip)$/i;
+const OFFICE_PART = /^(?:\[Content_Types\]|_rels\/|word\/|xl\/|ppt\/|docProps\/|customXml\/|mimetype$)/i;
 const CONTENT_TYPES = /^\[Content_Types\]\.xml$/i;
 
 const detectZip = (head: Buffer): Detection | undefined => {
@@ -98,12 +101,16 @@ const detectZip = (head: Buffer): Detection | undefined => {
   if (first === -1) return found('zip');
 
   const names: string[] = [];
-  let list: OfficeList | undefined;
-  let lists = 0;
+  const lists: OfficeList[] = [];
+  let listCount = 0;
   for (let at = first; at !== -1 && at + 30 <= head.length; at = head.indexOf('PK\u0003\u0004', at + 4, 'latin1')) {
     const name = ascii(head, at + 30, head.readUInt16LE(at + 26));
-    // Only the first is read: a small file could otherwise make us read the same data many times.
-    if (CONTENT_TYPES.test(name) && ++lists === 1) list = readContentTypes(head, at);
+    if (CONTENT_TYPES.test(name)) {
+      listCount += 1;
+      // Two at most: a small file could otherwise make us read the same data many times.
+      const wanted = listCount === 1 || (listCount === 2 && names.some((earlier) => OFFICE_FILE.test(earlier)));
+      if (wanted) lists.push(readContentTypes(head, at));
+    }
     names.push(name);
   }
 
@@ -112,14 +119,17 @@ const detectZip = (head: Buffer): Detection | undefined => {
   if (names.some((name) => /^META-INF\/MANIFEST\.MF/i.test(name)) || names[0] === 'META-INF/') return found('jar');
 
   // An archive of uncompressed Office files, so the entries that follow are from the file inside.
-  if (/\.(?:(?:doc|xls|ppt)[xm]|od[tsp]|epub|zip)$/i.test(names.find((name) => !name.endsWith('/')) ?? '')) {
-    return found('zip', [...WITH_MACROS, 'jar', 'apk']);
-  }
+  const fileInside = names.findIndex((name) => OFFICE_FILE.test(name));
+  const ownPart = names.findIndex((name) => OFFICE_PART.test(name));
+  if (fileInside !== -1 && (ownPart === -1 || fileInside < ownPart)) return found('zip', [...WITH_MACROS, 'jar', 'apk']);
 
   const macros = names.some((name) => /vbaProject\.bin$/i.test(name));
-  // No Office program writes two lists, and each reader would choose its own.
   const suspicious: Detection = { possible: WITH_MACROS, certainty: 'signature' };
-  if (list?.suspicious || lists > 1) return suspicious;
+  const [list, inner] = lists;
+  // No Office program writes two lists, and each reader would choose its own. The exception is a second
+  // list that belongs to an uncompressed Office file inside this one.
+  if (listCount > lists.length) return suspicious;
+  if (list?.suspicious || inner?.suspicious || inner?.type?.endsWith('m')) return suspicious;
 
   if (names[0] === 'mimetype' && head.readUInt16LE(first + 8) === 0) {
     // The next entry's "PK" follows the MIME type with nothing in between.
@@ -130,21 +140,17 @@ const detectZip = (head: Buffer): Detection | undefined => {
     if (type) return { type, possible: [], certainty: type === 'epub' ? 'signature' : 'container' };
   }
 
-  const office = list?.type;
-  const unsure = (type: TypeName, macroType: TypeName): Detection => ({
-    type,
-    possible: [macroType],
-    certainty: list?.complete ? 'signature' : 'container',
-  });
-
-  if (list || names.includes('_rels/.rels')) {
-    if (office?.endsWith('m')) return found(office);
-    if (names.some((name) => name.startsWith('word/'))) return macros ? found('docm') : unsure('docx', 'docm');
-    if (names.some((name) => name.startsWith('xl/'))) return macros ? found('xlsm') : unsure('xlsx', 'xlsm');
-    if (names.some((name) => name.startsWith('ppt/'))) return macros ? found('pptm') : unsure('pptx', 'pptm');
+  const folder = (['word/', 'xl/', 'ppt/'] as const).find((start) => names.some((name) => name.startsWith(start)));
+  const isOffice = list !== undefined || names.includes('_rels/.rels');
+  const office = list?.type ?? (folder && isOffice ? FOLDERS[folder] : undefined);
+  if (office) {
+    const macroType = `${office.slice(0, 3)}m` as TypeName;
+    if (macros || office === macroType) return found(macroType);
+    const certain = list?.complete && !inner;
+    return { type: office, possible: [macroType], certainty: certain ? 'signature' : 'container' };
   }
-  if (office) return unsure(office, `${office.slice(0, 3)}m` as TypeName);
-  return found('zip', ['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'epub', 'docm', 'xlsm', 'pptm', 'jar', 'apk']);
+  if (macros) return found('zip', WITH_MACROS);
+  return found('zip', ['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'epub', ...WITH_MACROS, 'jar', 'apk']);
 };
 
 const OGG_AUDIO = ['OpusHead', '\u0001vorbis', 'Speex   ', '\u007fFLAC'];
@@ -210,6 +216,7 @@ const isTar = (head: Buffer): boolean => ascii(head, 257, 5) === 'ustar' && hasT
 /**
  * Whether "MZ" is only how the first file name in a TAR starts. Windows reads the position of the program
  * from bytes 60 to 63, which in a name are either empty or text, and text gives a position it refuses.
+ * A name that ends inside those bytes gives a usable position, so that TAR is rejected like a program.
  */
 const isTarNamedMz = (head: Buffer): boolean => {
   if (!isTar(head)) return false;

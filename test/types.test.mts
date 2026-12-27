@@ -238,6 +238,13 @@ describe('types that share a format', () => {
       for (const file of [twice, cutShort, inOdt])
         for (const name of ['a.docx', 'a.odt', 'a.zip'])
           assert.equal(resolve(file, ['document', 'archive'], name), 'TYPE_NOT_ALLOWED', name);
+      const template = main('ms-word.template.macroEnabledTemplate');
+      const visible = [
+        office(template),
+        zip(['word/document.xml', 'x'], ['word/vbaProject.bin', 'x']),
+        zip(['_rels/.rels', 'x'], ['Word/document.xml', 'x'], ['Word/vbaProject.bin', 'x']),
+      ];
+      for (const file of visible) assert.equal(resolve(file, 'document', 'a.docx'), 'TYPE_NOT_ALLOWED');
       const capitals = zip(['[Content_Types].xml', plain], ['word/VBAPROJECT.BIN', 'x'], ['word/document.xml', 'x']);
       assert.equal(resolve(capitals, 'document', 'a.docx'), 'TYPE_NOT_ALLOWED');
     });
@@ -296,10 +303,27 @@ describe('types that share a format', () => {
       zip(['a.docx', inner]),
       zip(['a.docx', inner], ['b.docx', inner]),
       zip(['reports/', ''], ['reports/a.docx', inner]),
+      zip(['readme.txt', 'x'], ['a.docx', inner], ['b.docx', inner]),
+      zip(['letter.dotx', inner]),
     ]) {
       assert.equal(resolve(file, 'archive', 'reports.zip'), describeType('zip', 'signature'));
       assert.equal(resolve(file, 'document', 'a.docx'), 'TYPE_NOT_ALLOWED');
       assert.equal(resolve(file, 'archive', 'tool.jar'), 'TYPE_NOT_ALLOWED');
+    }
+  });
+
+  it('accepts Office files with another Office file inside, unless either has macros', () => {
+    const [docx, pptx, xlsx, xlsm] = [SIGNED.docx, SIGNED.pptx, SIGNED.xlsx, RISKY.xlsm] as Buffer[];
+    // The end of a file from `zip` is its directory, which has to go before more entries can be added.
+    const withInside = (outer: Buffer, name: string, inner: Buffer) =>
+      Buffer.concat([outer.subarray(0, outer.indexOf('PK\x01\x02')), zip([name, inner.toString('latin1')])]);
+    const book = withInside(docx as Buffer, 'word/embeddings/Book1.xlsx', xlsx as Buffer);
+    assert.equal(resolve(book, 'document', 'a.docx'), describeType('docx', 'container'));
+    const slides = withInside(pptx as Buffer, 'ppt/embeddings/Book1.xlsx', xlsx as Buffer);
+    assert.equal(resolve(slides, 'document', 'a.pptx'), describeType('pptx', 'container'));
+    for (const name of ['Book1.xlsm', 'Book1.xlsx']) {
+      const macros = withInside(docx as Buffer, `word/embeddings/${name}`, xlsm as Buffer);
+      assert.equal(resolve(macros, ['document', 'archive'], 'a.docx'), 'TYPE_NOT_ALLOWED', name);
     }
   });
 

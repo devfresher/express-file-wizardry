@@ -67,6 +67,7 @@ export const readContentTypes = (head: Buffer, at: number): OfficeList => {
   // Plain ASCII in practice. Zero bytes mean UTF-16, and "&#" spells out characters by number.
   if (text.includes('\0') || text.includes('&#')) return { complete, suspicious: true };
   const type = MAIN_PARTS.find(([contentType]) => contentType.test(text))?.[1];
-  if (!type) return { complete: false };
+  // Templates, add-ins and slide shows with macros have types of their own.
+  if (!type) return { complete: false, suspicious: /macroEnabled|vbaProject/i.test(text) };
   return { type: /vbaProject/i.test(text) ? WITH_MACROS[type] : type, complete };
 };
