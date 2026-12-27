@@ -1,12 +1,24 @@
-import aws from 'aws-sdk';
-import cloudinary from 'cloudinary';
-import { DiskStorageOptions } from 'multer';
+import type { ObjectCannedACL, S3ClientConfig } from '@aws-sdk/client-s3';
+import type { ConfigOptions } from 'cloudinary';
+import type { DiskStorageOptions } from 'multer';
 
 declare type StorageType = 'memory' | 'disk' | 'amazons3' | 'cloudinary';
 
-declare type S3StorageTypeOptions = aws.S3.ClientConfiguration & { bucket: string };
+declare type S3StorageTypeOptions = S3ClientConfig & {
+  bucket: string;
+  /** Access key. Leave out both keys to use the SDK's default credential chain. */
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  sessionToken?: string;
+  /** Canned ACL for uploaded objects. Default: 'public-read'. Set 'private' unless files must be public. */
+  acl?: ObjectCannedACL;
+  /** @deprecated Use forcePathStyle. */
+  s3ForcePathStyle?: boolean;
+  /** @deprecated Ignored. SDK v3 always uses signature version 4. */
+  signatureVersion?: string;
+};
 
-declare type CloudinaryStorageTypeOptions = cloudinary.ConfigOptions & { folder?: string };
+declare type CloudinaryStorageTypeOptions = ConfigOptions & { folder?: string };
 
 declare type StorageTypeConfiguration = S3StorageTypeOptions | DiskStorageOptions | CloudinaryStorageTypeOptions;
 

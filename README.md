@@ -6,7 +6,7 @@
 
 ## Why express-file-wizardry
 
-- **Simplified Configuration:** `express-file-wizardry` provides a straightforward API for handling file uploads with various storage options. Whether you prefer `in-memory storage`, `local disk storage`, or `cloud storage` with services like `Cloudinary`, `Amazon S3`, `Google cloud (upcoming)`, the configuration is simplified, allowing you to focus on your application logic.
+- **Simplified Configuration:** `express-file-wizardry` provides a straightforward API for handling file uploads with various storage options. Whether you prefer `in-memory storage`, `local disk storage`, or `cloud storage` with services like `Cloudinary` and `Amazon S3`, the configuration is simplified, allowing you to focus on your application logic.
 
 - **Modularity and Separation of Concerns:** The package is designed with modularity in mind, separating concerns such as storage configuration, file filtering, and middleware setup. This makes the codebase clean, maintainable, and easy to extend.
 
@@ -51,13 +51,13 @@ fileWizardry.setStorageType('memory');
 
 
 // Or use Amazon S3 storage
-// fileWizardry.setStorageType('amazons3', { accessKeyId: 'your-access-key', secretAccessKey:   'your-secret-key', region: 'your-region', bucket: 'your-bucket' });
+// fileWizardry.setStorageType('amazons3', { accessKeyId: 'your-access-key', secretAccessKey:   'your-secret-key', region: 'your-region', bucket: 'your-bucket', acl: 'private' });
 
 // Or use Cloudinary storage
 // fileWizardry.setStorageType('cloudinary', { cloud_name: 'my-cloud', api_key: 'api-key', api_secret: 'api-secret' });
 
 // Middleware for handling file uploads
-app.post('/upload', fileWizardry.uploadFile({ formats: ['image/jpeg', 'image/png'], fieldName: 'image' }), (req, res) => {
+app.post('/upload', fileWizardry.upload({ formats: ['image/jpeg', 'image/png'], fieldName: 'image' }), (req, res) => {
 
     if (req.fileValidationError) {
         return res.status(400).json({ error: req.fileValidationError.message });
@@ -89,13 +89,13 @@ fileWizardry.setStorageType('memory');
 // fileWizardry.setStorageType('disk', { destination: '/path/to/upload/folder' });
 
 // Or use Amazon S3 storage
-// fileWizardry.setStorageType('amazons3', { accessKeyId: 'your-access-key', secretAccessKey: 'your-secret-key', region: 'your-region', bucket: 'your-bucket' });
+// fileWizardry.setStorageType('amazons3', { accessKeyId: 'your-access-key', secretAccessKey: 'your-secret-key', region: 'your-region', bucket: 'your-bucket', acl: 'private' });
 
 // Or use Cloudinary storage
 // fileWizardry.setStorageType('cloudinary', { cloud_name: 'my-cloud', api_key: 'api-key', api_secret: 'api-secret' });
 
 // Middleware for handling file uploads
-app.post('/upload', fileWizardry.uploadFile({ formats: ['image/jpeg', 'image/png'], fieldName: 'image' }), (req, res) => {
+app.post('/upload', fileWizardry.upload({ formats: ['image/jpeg', 'image/png'], fieldName: 'image' }), (req, res) => {
 
     if (req.fileValidationError) {
         return res.status(400).json({ error: req.fileValidationError.message });
@@ -119,11 +119,10 @@ app.listen(3000, () => {
 - `initialStorageType` (optional): Initial storage type. Default is 'memory'.
 - `options` (optional): Storage options.
 
-`uploadFile(options: UploadOptions): RequestHandler`
+`upload(options: UploadOptions): RequestHandler`
 Middleware for handling file uploads.
 
 - `options`: Upload options.
-  - `storageType` (optional): Storage type.
   - `formats`: Array of allowed file formats.
   - `fieldName` (optional): Name of the field in the request.
   - `maxSize` (optional): Maximum file size in bytes.
@@ -136,8 +135,27 @@ Middleware for handling file uploads.
 `setStorageType(storageType: StorageType, options?: StorageTypeConfiguration): void`
 Set the storage type for file uploads.
 
-- `storageType`: Storage type ('memory', 'disk', or 'amazons3').
+- `storageType`: Storage type ('memory', 'disk', 'amazons3' or 'cloudinary').
 - `options`: Storage options.
+  - **disk**: `destination`, a folder or a multer destination function. Default: `uploads`.
+  - **amazons3**: `bucket`, `region`, `accessKeyId` and `secretAccessKey`, plus any AWS SDK v3 `S3Client` option. Leave out both keys to use the SDK's default credentials. `acl` defaults to `public-read`, **which makes every file public**. Set it to `private` unless you need that. For buckets with ACLs disabled, use `bucket-owner-full-control`.
+  - **cloudinary**: `cloud_name`, `api_key`, `api_secret` and an optional `folder`.
+
+`deleteFile(storageType: StorageType, options): Promise<void>`
+Delete a stored file. Await it, because a failed deletion rejects the promise.
+
+- **disk**: `{ path }`, a file name or the `path` from the uploaded file. Paths outside the upload folder throw an error.
+- **amazons3**: `{ key, Bucket }`
+- **cloudinary**: `{ public_id }`
+
+## Security notes
+
+- **Always check `req.fileValidationError`.** The route still runs after a failed upload.
+- **`formats` checks the type the client claims, not the file's content.** Do not rely on it alone for untrusted files.
+- **With `multiFile: true`, a form with no files is accepted.** Check `req.files.length` if you need at least one.
+- **Set `maxSize`.** There is no limit by default.
+
+Version 3 changes all four of these defaults.
 
 ## Examples
 
@@ -170,4 +188,4 @@ This project relies on the following packages:
 
 - **multer-S3:** A fantastic library for Amazon S3 storage. Special thanks to [Linus Unnebäck](https://github.com/LinusU) for their valuable contribution to the Node.js community.
 
-- **multer-storage-cloudinary:** Excellent multer storage engine for Cloudinary. Kudos to the authors for their contribution.
+- **multer-storage-cloudinary:** Used in versions before 2.2.0. Kudos to the authors for their contribution.
