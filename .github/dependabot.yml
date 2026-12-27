@@ -11,6 +11,11 @@ updates:
       # ts-jest and typescript-eslint do not support TypeScript 7 yet.
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
+      # Jest 30 pulls in vulnerable packages, and version 3 removes Jest.
+      - dependency-name: jest
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/jest'
+        update-types: ['version-update:semver-major']
       # Kept at the oldest versions we support. CI tests the newer ones.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
