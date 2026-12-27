@@ -5,24 +5,23 @@ const bytes = (...parts: (string | number[] | Buffer)[]): Buffer =>
 const u16 = (value: number) => [value & 0xff, value >> 8];
 const zeros = (length: number) => Buffer.alloc(length);
 
-/** A ZIP local file header with its content stored uncompressed. */
-const entry = (name: string, content = '') =>
+/** A ZIP local file header and its content: stored as it is if text, or already compressed if a buffer. */
+const entry = (name: string, content: string | Buffer = '') =>
   bytes(
     'PK\x03\x04',
-    u16(20),
-    u16(0),
-    u16(0),
+    [20, 0, 0, 0],
+    [typeof content === 'string' ? 0 : 8, 0],
     zeros(8),
     u16(content.length),
-    u16(0),
+    [0, 0],
     u16(content.length),
-    u16(0),
+    [0, 0],
     u16(name.length),
-    u16(0),
+    [0, 0],
     name,
     content,
   );
-export const zip = (...entries: [name: string, content?: string][]) =>
+export const zip = (...entries: [name: string, content?: string | Buffer][]) =>
   bytes(...entries.map(([name, content]) => entry(name, content)), 'PK\x01\x02', zeros(42), 'PK\x05\x06', zeros(18));
 
 const ooxml = (main: string, ...names: string[]) =>

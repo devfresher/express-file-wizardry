@@ -1,7 +1,8 @@
+import { readContentTypes } from './office';
 import type { TypeName } from './registry';
 import { decodeText, sniffActiveText } from './text';
 
-/** How much of each file is examined. Nothing is ever decompressed. */
+/** How much of each file is examined. Only the list of contents in Office files is ever decompressed. */
 export const HEAD_BYTES = 4100;
 
 export interface Detection {
@@ -89,8 +90,11 @@ const detectZip = (head: Buffer): Detection | undefined => {
   if (!startsWith(head, '504b0304')) return undefined;
 
   const names: string[] = [];
+  let office: TypeName | undefined;
   for (let at = 0; at !== -1 && at + 30 <= head.length; at = head.indexOf('PK\u0003\u0004', at + 4, 'latin1')) {
-    names.push(ascii(head, at + 30, head.readUInt16LE(at + 26)));
+    const name = ascii(head, at + 30, head.readUInt16LE(at + 26));
+    if (name === '[Content_Types].xml') office ??= readContentTypes(head, at);
+    names.push(name);
   }
 
   if (names[0] === 'mimetype' && head.readUInt16LE(8) === 0) {
@@ -104,12 +108,14 @@ const detectZip = (head: Buffer): Detection | undefined => {
   if (names.some((name) => name.startsWith('META-INF/MANIFEST.MF')) || names[0] === 'META-INF/') return found('jar');
 
   if (names.includes('[Content_Types].xml') || names.includes('_rels/.rels')) {
+    if (office?.endsWith('m')) return found(office);
     // Macros found here are certain, but they can also come later in the file, out of reach.
     const macros = names.some((name) => name.endsWith('vbaProject.bin'));
     if (names.some((name) => name.startsWith('word/'))) return macros ? found('docm') : found('docx', ['docm']);
     if (names.some((name) => name.startsWith('xl/'))) return macros ? found('xlsm') : found('xlsx', ['xlsm']);
     if (names.some((name) => name.startsWith('ppt/'))) return macros ? found('pptm') : found('pptx', ['pptm']);
   }
+  if (office) return found(office, [`${office.slice(0, 3)}m` as TypeName]);
   return found('zip', ['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'epub', 'docm', 'xlsm', 'pptm', 'jar', 'apk']);
 };
 

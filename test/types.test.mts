@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
+import { deflateRawSync } from 'node:zlib';
 import { fileTypeFromBuffer } from 'file-type';
 import { type Accept, compileAccept } from '../dist/types/accept.js';
 import { HEAD_BYTES, detect } from '../dist/types/detect.js';
@@ -82,16 +83,61 @@ describe('types that share a format', () => {
     assert.equal(resolve(plain, 'document', 'a.png', 'image/png'), 'TYPE_NOT_ALLOWED');
   });
 
-  it('handles macros that start beyond the first 4 KB', () => {
-    const late = zip(
-      ['[Content_Types].xml', 'x'],
-      ['word/document.xml', 'x'.repeat(HEAD_BYTES)],
-      ['word/vbaProject.bin', 'x'],
+  describe('macros that start beyond the first 4 KB', () => {
+    const main = (type: string) =>
+      `<Types><Override PartName="/word/document.xml" ContentType="application/vnd.${type}.main+xml"/></Types>`;
+    const office = (list: Buffer | string) =>
+      zip(
+        ['[Content_Types].xml', list],
+        ['_rels/.rels', 'x'],
+        ['word/document.xml', 'x'.repeat(HEAD_BYTES)],
+        ['word/vbaProject.bin', 'x'],
+      );
+    const macro = main('ms-word.document.macroEnabled');
+    const plain = main('openxmlformats-officedocument.wordprocessingml.document');
+
+    it('are found in the list of contents, compressed or not, whatever the file is called', () => {
+      for (const file of [
+        office(macro),
+        office(deflateRawSync(macro)),
+        office(
+          deflateRawSync(
+            plain.replace(
+              '</Types>',
+              '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>',
+            ),
+          ),
+        ),
+      ]) {
+        for (const name of ['a.docx', 'a.docm', 'a.zip', 'a.png'])
+          assert.equal(resolve(file, ['document', 'archive'], name), 'TYPE_NOT_ALLOWED', name);
+        assert.equal(resolve(file, '.docm', 'a.docx'), describeType('docm', 'signature'));
+      }
+      assert.equal(resolve(office(deflateRawSync(plain)), 'document', 'a.docx'), describeType('docx', 'signature'));
+    });
+
+    it('are missed if the list does not mention them, unless the name does', () => {
+      // Known limit: a file built to hide its macros.
+      assert.equal(resolve(office(plain), 'document', 'a.docx'), describeType('docx', 'signature'));
+      assert.equal(resolve(office(plain), 'document', 'a.docm'), 'TYPE_NOT_ALLOWED');
+      assert.equal(resolve(office(plain), '.docm', 'a.docm'), describeType('docm', 'container'));
+    });
+
+    it('cannot be used to expand a small file into a huge one', () => {
+      const bomb = office(deflateRawSync(Buffer.alloc(3_000_000, 'a')));
+      const start = performance.now();
+      for (let i = 0; i < 100; i += 1) detect(bomb);
+      assert.ok((performance.now() - start) / 100 < 5);
+      for (const list of [Buffer.alloc(0), Buffer.from('not deflate'), deflateRawSync(macro).subarray(0, 20)])
+        detect(office(list));
+    });
+  });
+
+  it('identifies an Office file from its list of contents alone', () => {
+    const list = deflateRawSync(
+      '<Types><Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>',
     );
-    assert.equal(resolve(late, 'document', 'a.docm'), 'TYPE_NOT_ALLOWED');
-    assert.equal(resolve(late, '.docm', 'a.docm'), describeType('docm', 'container'));
-    // Known limit: renamed to .docx, it cannot be told apart without decompressing it.
-    assert.equal(resolve(late, 'document', 'a.docx'), describeType('docx', 'signature'));
+    assert.equal(resolve(zip(['[Content_Types].xml', list]), 'spreadsheet', 'blob'), describeType('xlsx', 'signature'));
   });
 
   it('believes a ZIP that says it is a program', () => {
