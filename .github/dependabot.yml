@@ -7,6 +7,17 @@ updates:
     groups:
       development:
         dependency-type: development
+    ignore:
+      # ts-jest and typescript-eslint do not support TypeScript 7 yet.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      # Kept at the oldest versions we support. CI tests the newer ones.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      - dependency-name: express
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/express'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
