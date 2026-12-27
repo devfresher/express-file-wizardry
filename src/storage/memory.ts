@@ -1,5 +1,5 @@
-import { Size, parseSize } from '../size';
-import type { StorageAdapter } from './adapter';
+import { Size, parseSize } from '../utils/size';
+import type { StorageAdapter } from './types';
 
 export interface MemoryOptions {
   /** Largest `maxSize` a rule may ask for, because every file is held in memory. Default: 50mb. */
@@ -10,12 +10,14 @@ export interface MemoryOptions {
 export const memory = ({ maxFileSize = '50mb' }: MemoryOptions = {}): StorageAdapter<{ buffer: Buffer }> => ({
   name: 'memory',
   maxFileSize: parseSize(maxFileSize, 'memory: maxFileSize'),
+
   async store({ stream, key }) {
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(chunk as Buffer);
     return { key, buffer: Buffer.concat(chunks) };
   },
+
   async remove() {
-    // Nothing to delete: the buffer goes when the request does.
+    // The buffer goes when the request does.
   },
 });

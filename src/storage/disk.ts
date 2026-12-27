@@ -1,9 +1,14 @@
 import { createWriteStream, existsSync } from 'fs';
 import { mkdir, realpath, rm } from 'fs/promises';
-import { dirname, relative, isAbsolute, resolve, sep } from 'path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'path';
 import { pipeline } from 'stream/promises';
-import { assertSafeKey } from '../key';
-import type { StorageAdapter } from './adapter';
+import { assertSafeKey } from '../utils/key';
+import type { StorageAdapter } from './types';
+
+const PRIVATE_FOLDER = { recursive: true, mode: 0o700 };
+const NEW_PRIVATE_FILE = { flags: 'wx', mode: 0o600 };
+/** Such as "file.txt:stream" and the device "NUL". */
+const WINDOWS_UNSAFE = /[<>:"|?*]|(?:^|\/)(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|\/|$)/i;
 
 export interface DiskOptions {
   /** Folder to store files in. Created if missing. Do not use a folder your app serves or runs code from. */
@@ -14,9 +19,6 @@ const isInside = (parent: string, child: string): boolean => {
   const path = relative(parent, child);
   return path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 };
-
-// Characters and device names with a special meaning on Windows, such as "file.txt:stream" and "NUL".
-const WINDOWS_UNSAFE = /[<>:"|?*]|(?:^|\/)(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|\/|$)/i;
 
 /** Saves each file under `directory`, and adds its full `path`. Never overwrites an existing file. */
 export const disk = (options: DiskOptions): StorageAdapter<{ path: string }> => {
@@ -41,11 +43,11 @@ export const disk = (options: DiskOptions): StorageAdapter<{ path: string }> => 
 
   /** Checks the part that exists before creating the rest, so no folders are created elsewhere. */
   const createFolder = async (folder: string): Promise<void> => {
-    await mkdir(root, { recursive: true, mode: 0o700 });
+    await mkdir(root, PRIVATE_FOLDER);
     let existing = folder;
     while (!existsSync(existing)) existing = dirname(existing);
     await assertRealFolder(existing);
-    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await mkdir(folder, PRIVATE_FOLDER);
     await assertRealFolder(folder);
   };
 
@@ -57,7 +59,7 @@ export const disk = (options: DiskOptions): StorageAdapter<{ path: string }> => 
       await createFolder(dirname(path));
 
       let created = false;
-      const output = createWriteStream(path, { flags: 'wx', mode: 0o600 });
+      const output = createWriteStream(path, NEW_PRIVATE_FILE);
       output.once('open', () => {
         created = true;
       });

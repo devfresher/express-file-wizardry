@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { UPLOAD_ERROR_STATUS } from '../dist/errors.js';
-import { compileAccept } from '../dist/types/accept.js';
+import { compileAccept } from '../dist/file-types/accept.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');

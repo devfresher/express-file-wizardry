@@ -4,10 +4,13 @@ import { describe, it } from 'node:test';
 import { randomBytes } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { fileTypeFromBuffer } from 'file-type';
-import { type Accept, compileAccept } from '../dist/types/accept.js';
-import { HEAD_BYTES, detect } from '../dist/types/detect.js';
-import { ALL_TYPES, type FileType, TYPES, defineFileType } from '../dist/types/registry.js';
-import { resolveType } from '../dist/types/resolve.js';
+import { HEAD_BYTES } from '../dist/constants.js';
+import { compileAccept } from '../dist/file-types/accept.js';
+import { defineFileType } from '../dist/file-types/define.js';
+import { detect } from '../dist/file-types/detect.js';
+import { ALL_TYPES, TYPES } from '../dist/file-types/registry.js';
+import { resolveType } from '../dist/file-types/resolve.js';
+import type { Accept, FileType } from '../dist/file-types/types.js';
 import { RISKY, SIGNED, UNSIGNED, cfb, exe, ftyp, zip } from './fixtures.mts';
 
 const PRESETS = ['image', 'video', 'audio', 'document', 'spreadsheet', 'archive', 'csv', 'pdf'] as const;

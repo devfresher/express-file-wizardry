@@ -1,4 +1,3 @@
-/** Every error code this package can produce, with its HTTP status. */
 export const UPLOAD_ERROR_STATUS = {
   FILE_REQUIRED: 400,
   FILE_EMPTY: 400,
@@ -52,29 +51,23 @@ export interface UploadErrorDetails {
  */
 export class UploadError extends Error {
   readonly errorCode: UploadErrorCode;
-
   readonly status: number;
-
   readonly statusCode: number;
-
   /** Whether the message is safe to show to clients. */
   readonly expose: boolean;
-
   readonly field?: string;
-
   readonly filename?: string;
-
   /** Errors from removing files that were already stored when the upload failed. */
   declare readonly cleanupErrors?: readonly unknown[];
 
-  constructor(errorCode: UploadErrorCode, details: UploadErrorDetails = {}) {
-    super(MESSAGES[errorCode], details.cause === undefined ? undefined : { cause: details.cause });
+  constructor(errorCode: UploadErrorCode, { field, filename, cause }: UploadErrorDetails = {}) {
+    super(MESSAGES[errorCode], cause === undefined ? undefined : { cause });
     this.errorCode = errorCode;
     this.status = UPLOAD_ERROR_STATUS[errorCode];
     this.statusCode = this.status;
     this.expose = this.status < 500;
-    if (details.field !== undefined) this.field = details.field;
-    if (details.filename !== undefined) this.filename = details.filename;
+    if (field !== undefined) this.field = field;
+    if (filename !== undefined) this.filename = filename;
   }
 
   override get name(): string {

@@ -1,15 +1,14 @@
 import type { BlobHTTPHeaders, BlockBlobUploadStreamOptions } from '@azure/storage-blob';
 import type { Readable } from 'stream';
-import { assertOptions } from '../rules';
-import type { StorageAdapter } from './adapter';
+import { MB } from '../constants';
+import { assertBoolean, assertNotReserved, assertOptions } from '../utils/options';
 import { dispositionFor } from './disposition';
+import type { OverwriteOption, StorageAdapter } from './types';
 
 const PARAMS = ['blobHTTPHeaders', 'metadata', 'tags', 'tier', 'encryptionScope', 'customerProvidedKey'] as const;
-/** Decided for each file, so they cannot be set for all of them. */
 const RESERVED_HEADERS = ['blobContentType', 'blobContentMD5'] as const;
-
-// A file can have 50,000 blocks, so this allows for about 195gb. Each upload holds up to 4 blocks in memory.
-const BLOCK_BYTES = 4 * 1024 ** 2;
+/** A file can have 50,000 blocks, so this allows for about 195gb. */
+const BLOCK_BYTES = 4 * MB;
 const BLOCKS_AT_ONCE = 4;
 
 /**
@@ -29,16 +28,9 @@ export interface AzureContainer {
   };
 }
 
-export interface AzureOptions {
+export interface AzureOptions extends OverwriteOption {
   /** Your own `ContainerClient`, such as `blobServiceClient.getContainerClient('uploads')`. */
   container: AzureContainer;
-  /**
-   * Let a file replace an existing one with the same key. Default: false.
-   *
-   * Be careful with this and fixed keys: if a request fails after its file replaced an older one,
-   * the new file is removed and the old one cannot be brought back.
-   */
-  overwrite?: boolean;
   /** Extra Azure settings for every file, such as `metadata`, `tier` or `blobHTTPHeaders`. */
   params?: Pick<BlockBlobUploadStreamOptions, Exclude<(typeof PARAMS)[number], 'blobHTTPHeaders'>> & {
     blobHTTPHeaders?: Omit<BlobHTTPHeaders, (typeof RESERVED_HEADERS)[number]>;
@@ -59,19 +51,18 @@ export const azure = (options: AzureOptions): StorageAdapter<AzureFile> => {
   assertOptions(options, ['container', 'overwrite', 'params'], 'azure');
   const { container, overwrite = false, params = {} } = options;
   if (typeof container?.getBlockBlobClient !== 'function') throw new TypeError('azure: container must be a ContainerClient');
-  if (typeof overwrite !== 'boolean') throw new TypeError('azure: overwrite must be true or false');
+  assertBoolean(overwrite, 'azure: overwrite');
   assertOptions(params, PARAMS, 'azure params');
   const headers: BlobHTTPHeaders = params.blobHTTPHeaders ?? {};
-  const reserved = RESERVED_HEADERS.find((name) => name in headers);
-  if (reserved) throw new TypeError(`azure: blobHTTPHeaders cannot contain ${reserved}, because it is set for each file`);
+  assertNotReserved(headers, RESERVED_HEADERS, 'azure: blobHTTPHeaders');
 
   return {
     name: 'azure',
 
     async store({ stream, key, mimetype }) {
       const disposition = dispositionFor(mimetype, headers.blobContentDisposition);
-      // A file only appears once all its blocks are there and have been confirmed, so a failed upload leaves
-      // none. The abort signal is not passed on: aborting while Azure confirms could leave a file behind.
+      // A file only appears once all its blocks are confirmed, so a failed upload leaves none. The abort
+      // signal is not passed on: aborting while Azure confirms could leave a file behind.
       const { etag } = await container.getBlockBlobClient(key).uploadStream(stream, BLOCK_BYTES, BLOCKS_AT_ONCE, {
         ...params,
         blobHTTPHeaders: {

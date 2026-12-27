@@ -36,6 +36,20 @@ If you have a suggestion, bug report, or want to contribute code, follow these s
    - Open a pull request on the [express-file-wizardry repository](https://github.com/devfresher/express-file-wizardry).
    - Provide a clear title and description of your changes.
 
+## Where Things Are
+
+| Folder | What it does |
+|---|---|
+| `src/uploader` | `createUploader` and the Express middleware |
+| `src/request` | Receives one upload: parsing, limits, storing and cleaning up |
+| `src/rules` | Checks and prepares the rule of each field |
+| `src/file-types` | Known types, presets and `accept`. `formats` has the code that recognises each format |
+| `src/storage` | The storage adapters |
+| `src/testing` | Tests for custom storage adapters |
+| `src/utils` | Checks for options, sizes and keys |
+
+Interfaces shared within a folder are in its `types.ts`. Limits used in several places are in `src/constants.ts`, and the rest are at the top of the file that uses them.
+
 ## Code of Conduct
 
 This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md). By participating, you are expected to uphold this code.

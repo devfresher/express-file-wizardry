@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { dispositionFor } from '../dist/storage/disposition.js';
 import { s3 } from '../dist/storage/s3.js';
-import { ALL_TYPES } from '../dist/types/registry.js';
+import { ALL_TYPES } from '../dist/file-types/registry.js';
 
 const client = { send() {} } as never;
 

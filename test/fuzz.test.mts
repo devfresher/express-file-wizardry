@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { compileAccept } from '../dist/types/accept.js';
-import { HEAD_BYTES, detect } from '../dist/types/detect.js';
-import { resolveType } from '../dist/types/resolve.js';
+import { HEAD_BYTES } from '../dist/constants.js';
+import { compileAccept } from '../dist/file-types/accept.js';
+import { detect } from '../dist/file-types/detect.js';
+import { resolveType } from '../dist/file-types/resolve.js';
 import { RISKY, SIGNED, UNSIGNED } from './fixtures.mts';
 
 /** Repeatable random numbers, so a failure can be reproduced from its seed. */

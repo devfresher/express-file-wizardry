@@ -1,9 +1,6 @@
-/** Types a browser shows without running anything on the page's domain. SVG is an image that can. */
 const INLINE = /^(?:image\/(?!svg)[\w.-]+|(?:audio|video)\/[\w.-]+|application\/pdf|text\/plain)$/i;
+const ATTACHMENT = /^attachment(?:;|$)/i;
 
-/**
- * Makes a browser download every other file, because it could otherwise run code on the domain it is
- * served from. `configured` is the app's own setting, which may name the download.
- */
+/** Makes browsers download anything that could run code on the domain it is served from, such as HTML and SVG. */
 export const dispositionFor = (mimetype: string, configured?: string): string | undefined =>
-  INLINE.test(mimetype) || /^attachment(?:;|$)/i.test(configured ?? '') ? configured : 'attachment';
+  INLINE.test(mimetype) || ATTACHMENT.test(configured ?? '') ? configured : 'attachment';

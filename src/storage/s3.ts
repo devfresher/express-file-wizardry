@@ -1,26 +1,18 @@
 import { DeleteObjectCommand, PutObjectCommandInput, S3Client } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
-import { assertOptions } from '../rules';
-import type { StorageAdapter } from './adapter';
+import { MB } from '../constants';
+import { assertBoolean, assertNotReserved, assertOptions } from '../utils/options';
 import { dispositionFor } from './disposition';
+import type { OverwriteOption, StorageAdapter } from './types';
 
-/** Decided for each file, so they cannot be set for all of them. */
 const RESERVED = ['Bucket', 'Key', 'Body', 'ContentType', 'ContentLength', 'IfNoneMatch'] as const;
-
-const MIN_PART_BYTES = 5 * 1024 ** 2;
+const MIN_PART_BYTES = 5 * MB;
 const MAX_PARTS = 10_000;
 
-export interface S3Options {
+export interface S3Options extends OverwriteOption {
   /** Your own client, with its region and credentials. Works with any S3-compatible service. */
   client: S3Client;
   bucket: string;
-  /**
-   * Let a file replace an existing one with the same key. Default: false.
-   *
-   * Be careful with this and fixed keys: if a request fails after its file replaced an older one,
-   * the new file is removed and the old one cannot be brought back.
-   */
-  overwrite?: boolean;
   /** Extra S3 settings for every file, such as `ServerSideEncryption`, `CacheControl` or `ACL`. */
   params?: Omit<Partial<PutObjectCommandInput>, (typeof RESERVED)[number]>;
 }
@@ -40,18 +32,16 @@ export const s3 = (options: S3Options): StorageAdapter<S3File> => {
   const { client, bucket, overwrite = false, params = {} } = options;
   if (typeof client?.send !== 'function') throw new TypeError('s3: client must be an S3Client');
   if (typeof bucket !== 'string' || bucket === '') throw new TypeError('s3: bucket is required');
-  if (typeof overwrite !== 'boolean') throw new TypeError('s3: overwrite must be true or false');
-  const reserved = RESERVED.find((name) => name in params);
-  if (reserved) throw new TypeError(`s3: params cannot contain ${reserved}, because it is set for each file`);
+  assertBoolean(overwrite, 's3: overwrite');
+  assertNotReserved(params, RESERVED, 's3: params');
 
   return {
     name: 's3',
 
     async store({ stream, key, mimetype, maxSize }) {
       const disposition = dispositionFor(mimetype, params.ContentDisposition);
-      // Upload's own abort option is not used. It reports an abort while a request is still running, and
-      // that file would then stay in the bucket. When an upload fails so does its stream, and Upload then
-      // waits for its requests and deletes the parts.
+      // Upload's own abort option is not used: it reports an abort while a request is still running, and
+      // that file would stay in the bucket. A failed stream makes Upload wait and delete the parts.
       const upload = new Upload({
         client,
         partSize: Math.max(MIN_PART_BYTES, Math.ceil(maxSize / MAX_PARTS)),
