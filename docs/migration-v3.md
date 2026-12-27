@@ -6,6 +6,7 @@ Version 3 has a new API, because the old one could not be made safe without brea
 
 - You need Node.js 22 or later.
 - Cloud packages are no longer included. [Install the one you use](../README.md#install).
+- You no longer need `@types/multer`, unless your own code uses `multer` too.
 - Version 2 stays available: `npm install express-file-wizardry@2`. It gets security fixes for six months after 3.0.0 is released.
 
 ## A route, before and after

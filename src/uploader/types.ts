@@ -5,6 +5,31 @@ import type { ArrayRule, FileMeta, FileRule, KeyFn } from '../rules/types';
 import type { StorageAdapter, StoredBy } from '../storage/types';
 import type { Size } from '../utils/size';
 
+// Types `req.file` and `req.files` for apps that do not load `@types/multer`. Apps that do get both, so every
+// property here must be declared exactly as it is there.
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    // eslint-disable-next-line @typescript-eslint/no-namespace
+    namespace Multer {
+      interface File {
+        fieldname: string;
+        originalname: string;
+        mimetype: string;
+        size: number;
+        /** Only with disk storage. */
+        path: string;
+        /** Only with memory storage. */
+        buffer: Buffer;
+      }
+    }
+    interface Request {
+      file?: Multer.File | undefined;
+      files?: { [fieldname: string]: Multer.File[] } | Multer.File[] | undefined;
+    }
+  }
+}
+
 /** A stored file, including what its storage adds, such as `path` or `buffer`. */
 export type UploadedFile<S = StorageAdapter> = FileMeta & {
   /** Size in bytes, counted while the file was received. */
