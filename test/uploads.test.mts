@@ -238,6 +238,8 @@ describe('storage', () => {
     const adapter: StorageAdapter<{ url: string }> = {
       name: 'fake',
       async store({ stream, key, maxSize, mimetype }) {
+        // Libraries such as the AWS SDK take these for the final size, which is not known yet.
+        for (const name of ['size', 'length', 'byteLength', 'path']) assert.ok(!(name in stream), name);
         let content = '';
         for await (const chunk of stream) content += (chunk as Buffer).toString('latin1');
         files.set(key, `${mimetype} ${maxSize} ${content.length}`);

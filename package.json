@@ -10,10 +10,12 @@
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.mts\" \"scripts/*.mjs\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.mts\" \"scripts/*.mjs\"",
     "pretest": "npm run build",
-    "test": "npm run test:types && node --test \"test/**/*.test.mts\"",
+    "test": "npm run test:types && node --test \"test/*.test.mts\"",
     "prepack": "npm run build",
     "test:types": "tsc -p tsconfig.test.json",
-    "check:package": "node scripts/check-package.mjs"
+    "check:package": "node scripts/check-package.mjs",
+    "pretest:s3": "npm run build",
+    "test:s3": "node --test \"test/docker/s3.test.mts\""
   },
   "repository": {
     "type": "git",
@@ -36,6 +38,8 @@
   },
   "homepage": "https://github.com/devfresher/express-file-wizardry#readme",
   "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/lib-storage": "^3.1197.0",
     "@eslint/js": "^10.0.1",
     "@types/express": "^4.17.21",
     "@types/multer": "^2.3.0",
@@ -55,7 +59,9 @@
     "dist"
   ],
   "peerDependencies": {
-    "express": "^4.0.0 || ^5.0.0"
+    "express": "^4.0.0 || ^5.0.0",
+    "@aws-sdk/client-s3": "^3.635.0",
+    "@aws-sdk/lib-storage": "^3.635.0"
   },
   "engines": {
     "node": ">=22"
@@ -65,6 +71,32 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./s3": {
+      "types": "./dist/storage/s3.d.ts",
+      "default": "./dist/storage/s3.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    },
     "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "s3": [
+        "dist/storage/s3.d.ts"
+      ],
+      "testing": [
+        "dist/testing/index.d.ts"
+      ]
+    }
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    },
+    "@aws-sdk/lib-storage": {
+      "optional": true
+    }
   }
 }

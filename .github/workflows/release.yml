@@ -54,6 +54,7 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm test
+      - run: npm run test:s3
       - run: npm run check:package
       - run: npm audit --omit=dev
 

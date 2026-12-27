@@ -7,8 +7,8 @@ import { HEAD_BYTES } from './types/detect';
  * counting it. Nothing comes out of a file that is rejected.
  */
 export class Gate<T> extends Transform {
-  /** Bytes received so far. */
-  size = 0;
+  /** Bytes so far. Not called `size` or `length`: the AWS SDK would take that for the final size. */
+  received = 0;
 
   /** Resolves with the result of `check`, or rejects if the file fails before then. */
   readonly opened: Promise<T>;
@@ -33,11 +33,11 @@ export class Gate<T> extends Transform {
   }
 
   override _transform(chunk: Buffer, _encoding: BufferEncoding, done: TransformCallback): void {
-    this.size += chunk.length;
-    if (this.size > this.maxSize) return done(new UploadError('FILE_TOO_LARGE', this.about));
+    this.received += chunk.length;
+    if (this.received > this.maxSize) return done(new UploadError('FILE_TOO_LARGE', this.about));
     if (!this.held) return done(null, chunk);
     this.held.push(chunk);
-    return this.size >= HEAD_BYTES ? this.release(done) : done();
+    return this.received >= HEAD_BYTES ? this.release(done) : done();
   }
 
   override _flush(done: TransformCallback): void {
