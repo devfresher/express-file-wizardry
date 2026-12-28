@@ -4,6 +4,7 @@ import multer from 'multer';
 import { unlink } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { createUploader, disk, memory } from '../../dist/index.js';
 
 export interface Setup {
@@ -17,6 +18,7 @@ export interface Setup {
 
 const setup = JSON.parse(process.argv[2] as string) as Setup;
 const { library, storage, directory, files, size, limit } = setup;
+const uploadRoot = resolve(directory);
 
 const middleware = (): RequestHandler => {
   if (library === 'multer') {
@@ -60,7 +62,18 @@ app.post('/', middleware(), async (req, res, next) => {
     }
     if (sampler) sample();
     // The same removal for both libraries.
-    if (storage === 'disk') await Promise.all(received.map((file) => unlink(file.path)));
+    if (storage === 'disk') {
+      await Promise.all(
+        received.map((file) => {
+          const candidate = resolve(uploadRoot, file.path);
+          const rel = relative(uploadRoot, candidate);
+          if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+            throw new Error('invalid upload path');
+          }
+          return unlink(candidate);
+        }),
+      );
+    }
     res.status(204).end();
   } catch (error) {
     next(error);
