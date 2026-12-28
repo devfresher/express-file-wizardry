@@ -39,8 +39,20 @@ export const createMiddleware = <Files>(
   plan: UploadPlan,
   onError: UploaderOptions['onError'],
   finish: (received: ReceivedFiles, req: Request) => unknown,
+  cleanup?: Pick<UploaderOptions, 'onCleanupError'>,
 ): UploadMiddleware<Files> => {
   const results = new WeakMap<IncomingMessage, unknown>();
+
+  const removeStored = async (req: Request, keys: readonly string[]): Promise<void> => {
+    const settled = await Promise.allSettled(keys.map((key) => plan.storage.remove(key)));
+    const errors = settled.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []));
+    if (errors.length === 0 || !cleanup?.onCleanupError) return;
+    try {
+      await cleanup.onCleanupError(errors, req);
+    } catch {
+      // The response has already been sent, so a failing callback must not become an unhandled rejection.
+    }
+  };
 
   const middleware = (request: IncomingMessage, response: ServerResponse, next: (error?: unknown) => void): void => {
     const [req, res] = [request as Request, response as Response];
@@ -51,6 +63,13 @@ export const createMiddleware = <Files>(
     void receiveUpload(req, res, plan, count).then(
       (received) => {
         results.set(req, finish(received, req));
+        if (cleanup) {
+          const keys = [...received.values()].flat().map((file) => file.key);
+          // `finish` means the response was sent. A disconnect closes the response without finishing it.
+          res.once('finish', () => {
+            if (res.statusCode >= 400) void removeStored(req, keys);
+          });
+        }
         next();
       },
       async (error: unknown) => {

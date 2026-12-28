@@ -11,6 +11,8 @@ const inMemory = createUploader();
 const onDisk = createUploader({
   storage: disk({ directory: 'x' }),
   key: ({ req, file, id }) => `${req.path}/${id}${file.extension}`,
+  cleanupRejected: true,
+  onCleanupError: (errors, req) => errors.length + req.url.length,
 });
 type InMemory = UploadedFile<StorageAdapter<{ buffer: Buffer }>>;
 type OnDisk = UploadedFile<StorageAdapter<{ path: string }>>;
@@ -24,7 +26,11 @@ isTrue<Equal<ReturnType<typeof required.get>, OnDisk>>();
 const many = onDisk.array('a', { accept: 'image', maxFiles: 3, optional: true });
 isTrue<Equal<ReturnType<typeof many.get>, OnDisk[]>>();
 
-const overridden = onDisk.single('a', { accept: 'csv' }, { storage: memory(), maxTotalSize: '20mb' });
+const overridden = onDisk.single(
+  'a',
+  { accept: 'csv' },
+  { storage: memory(), maxTotalSize: '20mb', cleanupRejected: false },
+);
 isTrue<Equal<ReturnType<typeof overridden.get>, InMemory>>();
 
 const mixed = onDisk.fields({

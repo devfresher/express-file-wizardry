@@ -3,7 +3,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import { UploadError, createUploader, disk } from 'express-file-wizardry';
 
 const app = express();
-const upload = createUploader({ storage: disk({ directory: 'private-uploads' }) });
+const upload = createUploader({ storage: disk({ directory: 'private-uploads' }), cleanupRejected: true });
 const article = upload.fields({
   cover: { accept: 'image', maxSize: '5mb' },
   attachments: { accept: ['pdf', 'spreadsheet', '.docx'], maxFiles: 10, maxSize: '20mb', optional: true },
@@ -13,8 +13,7 @@ app.post('/articles', article, async (req, res) => {
   const { cover, attachments } = article.get(req);
   const { title } = req.body as { title?: unknown };
   if (typeof title !== 'string' || title === '') {
-    // The files are already stored, so remove them if you turn the request down yourself.
-    await Promise.all([cover, ...attachments].map((file) => upload.remove(file)));
+    // cleanupRejected removes the stored files because this response is a 400.
     res.status(400).json({ error: 'A title is required.' });
     return;
   }

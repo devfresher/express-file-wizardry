@@ -4,7 +4,7 @@ import { compileRule, defaultTotalSize } from '../rules/compile';
 import type { ArrayRule, CompiledRule } from '../rules/types';
 import { memory } from '../storage/memory';
 import type { StorageAdapter } from '../storage/types';
-import { assertOptionalFunction, assertOptions } from '../utils/options';
+import { assertBoolean, assertOptionalFunction, assertOptions } from '../utils/options';
 import { parseSize } from '../utils/size';
 import { createMiddleware } from './middleware';
 import type { RouteOptions, UploadMiddleware, Uploader, UploaderOptions } from './types';
@@ -32,12 +32,14 @@ export function createUploader(
 ): Uploader<StorageAdapter<{ buffer: Buffer }>>;
 export function createUploader<S extends StorageAdapter>(options: UploaderOptions<S> & { storage: S }): Uploader<S>;
 export function createUploader(options: UploaderOptions = {}): Uploader<StorageAdapter> {
-  assertOptions(options, ['storage', 'key', 'onError'], 'createUploader');
-  const { key, onError } = options;
+  assertOptions(options, ['storage', 'key', 'onError', 'cleanupRejected', 'onCleanupError'], 'createUploader');
+  const { key, onError, cleanupRejected = false, onCleanupError } = options;
   const defaultStorage: StorageAdapter = options.storage ?? memory();
   assertStorage(defaultStorage);
   assertOptionalFunction(key, 'createUploader: key');
   assertOptionalFunction(onError, 'createUploader: onError');
+  assertBoolean(cleanupRejected, 'createUploader: cleanupRejected');
+  assertOptionalFunction(onCleanupError, 'createUploader: onCleanupError');
 
   const storageOf = new WeakMap<object, StorageAdapter>();
 
@@ -46,8 +48,9 @@ export function createUploader(options: UploaderOptions = {}): Uploader<StorageA
     route: RouteOptions,
     finish: (received: ReceivedFiles, req: Request) => unknown,
   ): UploadMiddleware<Files> => {
-    assertOptions(route, ['maxTotalSize', 'storage'], 'route options');
-    const { maxTotalSize } = route;
+    assertOptions(route, ['maxTotalSize', 'storage', 'cleanupRejected'], 'route options');
+    const { maxTotalSize, cleanupRejected: routeCleanup = cleanupRejected } = route;
+    if (route.cleanupRejected !== undefined) assertBoolean(route.cleanupRejected, 'cleanupRejected');
     const storage = route.storage ?? defaultStorage;
     assertStorage(storage);
     assertStorable(rules, storage);
@@ -58,10 +61,15 @@ export function createUploader(options: UploaderOptions = {}): Uploader<StorageA
       maxTotalSize: maxTotalSize === undefined ? defaultTotalSize(rules) : parseSize(maxTotalSize, 'maxTotalSize'),
       ...(key && { key }),
     };
-    return createMiddleware(plan, onError, (received, req) => {
-      for (const file of [...received.values()].flat()) storageOf.set(file, storage);
-      return finish(received, req);
-    });
+    return createMiddleware(
+      plan,
+      onError,
+      (received, req) => {
+        for (const file of [...received.values()].flat()) storageOf.set(file, storage);
+        return finish(received, req);
+      },
+      routeCleanup ? { onCleanupError } : undefined,
+    );
   };
 
   return {
