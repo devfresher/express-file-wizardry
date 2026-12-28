@@ -1,6 +1,6 @@
 {
   "name": "express-file-wizardry",
-  "version": "3.0.0-rc.2",
+  "version": "3.0.0",
   "description": "Safe, validated file uploads for Express: any file type and any storage.",
   "main": "dist/index.js",
   "scripts": {

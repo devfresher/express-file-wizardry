@@ -92,8 +92,14 @@ try {
     import { cloudinary } from 'express-file-wizardry/cloudinary';
     import { s3 } from 'express-file-wizardry/s3';
     import { adapterConformance } from 'express-file-wizardry/testing';
+    class AppError extends Error {
+      constructor(message: string, readonly status: number, readonly code: string) { super(message); }
+    }
     const storage = s3({ client: new S3Client({}), bucket: 'media' });
-    const media = createUploader({ storage }).single('file', { accept: 'video' });
+    const media = createUploader({
+      storage,
+      onError: (error) => new AppError(error.message, error.status, error.errorCode),
+    }).single('file', { accept: 'video' });
     express().post('/media', media, (req, res) => { res.json(media.get(req).bucket.length); });
     express().post('/legacy', media, (req, res) => {
       const files = Array.isArray(req.files) ? req.files : Object.values(req.files ?? {}).flat();
@@ -137,6 +143,19 @@ try {
   }
   compile('esm.mts', 'nodenext', 'nodenext', '--types', 'node');
   report('TypeScript with a limited types list', 'compiles');
+
+  // The oldest TypeScript whose users can read these types, and the newest. The oldest needs
+  // skipLibCheck, because today's @types/node and Express types no longer compile on it.
+  for (const [version, options] of [
+    ['5.0', ['--skipLibCheck']],
+    ['latest', []],
+  ]) {
+    npm('install', `typescript@${version}`, '--ignore-scripts', '--no-audit', '--no-fund');
+    compile('esm.mts', 'nodenext', 'nodenext', '--types', 'node', ...options);
+    report(`TypeScript ${node('node_modules/typescript/bin/tsc', '--version').slice(8)}`, 'compiles');
+  }
+  npm('install', 'typescript@5', '--ignore-scripts', '--no-audit', '--no-fund');
+
   npm('install', '@types/multer@2', '--ignore-scripts', '--no-audit', '--no-fund');
   compile('esm.mts', 'nodenext', 'nodenext');
   report('TypeScript next to @types/multer', 'compiles');

@@ -6,7 +6,7 @@
 
 Safe, validated file uploads for Express: any file type and any storage.
 
-> **Version 3 is a release candidate.** Install it with `npm install express-file-wizardry@next`. The stable version is 2, documented on the [`2.x` branch](https://github.com/devfresher/express-file-wizardry/tree/2.x). Upgrading? See the [migration guide](docs/migration-v3.md).
+> **Upgrading from version 2?** See the [migration guide](docs/migration-v3.md). Version 2 is documented on the [`2.x` branch](https://github.com/devfresher/express-file-wizardry/tree/2.x).
 
 ```ts
 import express from 'express';
@@ -32,7 +32,7 @@ Your route only runs if the upload succeeded: a real image, at most 5 MB, safely
 - **Small.** `multer` is the only dependency. Cloud packages are installed only if you use them.
 - **Typed.** `avatar.get(req)` knows what your rule and storage provide.
 
-It needs Node.js 22 or later, and Express 4 or 5. With CommonJS, use `require`:
+It needs Node.js 22 or later, and Express 4 or 5. If you use TypeScript, you need 5.0 or later. With CommonJS, use `require`:
 
 ```js
 const { createUploader, disk } = require('express-file-wizardry');
@@ -54,7 +54,7 @@ const { createUploader, disk } = require('express-file-wizardry');
 ## Install
 
 ```sh
-npm install express-file-wizardry@next
+npm install express-file-wizardry
 ```
 
 Add the package for your storage, if it needs one:
