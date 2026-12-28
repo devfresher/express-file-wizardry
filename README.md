@@ -6,7 +6,7 @@
 
 Safe, validated file uploads for Express: any file type and any storage.
 
-[Documentation](https://filewizardry.dev/docs) · [Getting started](https://filewizardry.dev/docs/getting-started) · [API reference](https://filewizardry.dev/docs/api-reference)
+[Documentation](https://filewizardry.pages.dev/docs) · [Getting started](https://filewizardry.pages.dev/docs/getting-started) · [API reference](https://filewizardry.pages.dev/docs/api-reference)
 
 > **Upgrading from version 2?** See the [migration guide](docs/migration-v3.md). Version 2 is documented on the [`2.x` branch](https://github.com/devfresher/express-file-wizardry/tree/2.x).
 
@@ -292,7 +292,7 @@ The [security guide](docs/security.md) explains each one. To report a vulnerabil
 - [CSV import from memory](examples/csv-import.ts)
 - [Your own file type and storage](examples/custom-type-and-storage.ts)
 
-The full documentation is on the [File Wizardry website](https://filewizardry.dev/docs).
+The full documentation is on the [File Wizardry website](https://filewizardry.pages.dev/docs).
 
 Guides: [file types](docs/file-types.md), [security](docs/security.md), [custom storage](docs/custom-storage.md), [moving from version 2](docs/migration-v3.md), [changelog](CHANGELOG.md).
 
