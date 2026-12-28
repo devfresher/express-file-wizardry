@@ -10,6 +10,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Documentation
 
+- `npm run bench` compares memory and disk uploads with plain Multer. The [benchmark guide](docs/benchmarks.md) describes the method.
 - The S3 storage tests now also run against MinIO in Docker. Cloudflare R2 and Backblaze B2 have not been tested.
 
 - The README links to the documentation on [the File Wizardry website](https://filewizardry.pages.dev/docs), and the package homepage points to the website.
