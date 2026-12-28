@@ -4,6 +4,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- `cleanupRejected` removes the files of an upload when the response finishes with status 400 or higher. It is off by default. A route can override the uploader. Files stay if the client disconnects before the response finishes, and on Express 4 if an async handler rejects without a response. If removal fails, `onCleanupError` is called.
+
 ### Documentation
 
 - The README links to the documentation on [the File Wizardry website](https://filewizardry.pages.dev/docs), and the package homepage points to the website.

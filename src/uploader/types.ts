@@ -45,6 +45,13 @@ export interface UploaderOptions<S extends StorageAdapter = StorageAdapter> {
   key?: KeyFn;
   /** Turns an upload error into your app's own error. May be async. If it returns nothing, the original is used. */
   onError?: (error: UploadError, req: Request) => unknown;
+  /**
+   * Remove the files of this upload if the response finishes with status 400 or higher. Default: false.
+   * A client disconnect, or an Express 4 async handler that rejects without a response, keeps the files.
+   */
+  cleanupRejected?: boolean;
+  /** Called if that removal fails. The response has already been sent. */
+  onCleanupError?: (errors: readonly unknown[], req: Request) => unknown;
 }
 
 export interface RouteOptions<S extends StorageAdapter = StorageAdapter> {
@@ -52,6 +59,8 @@ export interface RouteOptions<S extends StorageAdapter = StorageAdapter> {
   maxTotalSize?: Size;
   /** Storage for this route only. */
   storage?: S;
+  /** Overrides the uploader's `cleanupRejected` for this route. */
+  cleanupRejected?: boolean;
 }
 
 /** Express middleware that also gives typed access to the files it received. */

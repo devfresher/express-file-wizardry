@@ -5,7 +5,7 @@
 - Checks the content of every file before storing it. See [File types](file-types.md).
 - Limits the size of each file and of the whole request, the number of files and text fields, and how deeply field names can nest (5 levels, and lists of 100).
 - Stores files under random names. The client's file name is never used as a path.
-- Removes what it stored if any part of the upload fails. This covers only the upload itself: if your handler fails afterwards, remove the files yourself. Removing can fail too, and those failures are listed in the `UploadError`'s `cleanupErrors`.
+- Removes what it stored if any part of the upload fails. This covers the upload itself. If your handler fails afterwards, remove the files yourself, or turn on `cleanupRejected` so a finished response of 400 or higher removes them. Failures while removing an upload are listed in the `UploadError`'s `cleanupErrors`. Failures after `cleanupRejected` go to `onCleanupError`.
 - Never replaces an existing file on disk or in the cloud storages, unless you allow it. Memory storage does not check for repeated keys.
 - Passes every failure to your error handler, so a route cannot run by mistake after a failed upload.
 - Keeps internal details, such as paths and bucket names, out of error messages.

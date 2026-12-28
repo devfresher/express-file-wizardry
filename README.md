@@ -221,7 +221,17 @@ await upload.remove(savedKey);
 
 This succeeds if the file is already gone. If a route has its own storage, pass the file itself instead of its key.
 
-Files are only cleaned up automatically while the upload itself is running. Once your handler runs, the files stay stored. If your handler fails or turns the request down, remove them yourself. The [form example](examples/article-form.ts) shows how.
+Files are only cleaned up automatically while the upload itself is running. Once your handler runs, the files stay stored. If your handler fails or turns the request down, remove them yourself, or turn on `cleanupRejected`:
+
+```ts
+const upload = createUploader({
+  storage: disk({ directory: 'private-uploads' }),
+  cleanupRejected: true,
+  onCleanupError: (errors) => console.error(errors),
+});
+```
+
+With `cleanupRejected`, the files of that upload are removed if the response finishes with status 400 or higher. A route can set `cleanupRejected` itself, which overrides the uploader. Files stay if the client disconnects before the response finishes, because the handler may already have saved the key. On Express 4, a rejected async handler does not send a response, so the files stay. Use Express 5, or catch the error and send a response. If removal fails, `onCleanupError` is called. The response has already been sent. Do not turn this on for a route that saves the key before it rejects the request. The [form example](examples/article-form.ts) uses this option.
 
 ## Errors
 
