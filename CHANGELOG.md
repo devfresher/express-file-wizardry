@@ -4,15 +4,19 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Documentation
+
+- `npm run bench` compares memory and disk uploads with plain Multer. The [benchmark guide](docs/benchmarks.md) describes the method.
+
+## 3.1.0
+
 ### Added
 
 - `cleanupRejected` removes the files of an upload when the response finishes with status 400 or higher. It is off by default. A route can override the uploader. Files stay if the client disconnects before the response finishes, and on Express 4 if an async handler rejects without a response. If removal fails, `onCleanupError` is called.
 
 ### Documentation
 
-- `npm run bench` compares memory and disk uploads with plain Multer. The [benchmark guide](docs/benchmarks.md) describes the method.
 - The S3 storage tests now also run against MinIO in Docker. Cloudflare R2 and Backblaze B2 have not been tested.
-
 - The README links to the documentation on [the File Wizardry website](https://filewizardry.pages.dev/docs), and the package homepage points to the website.
 - Corrected the descriptions of `maxFiles`, custom `matches`, renamed files, SVG downloads, Cloudinary uploads, repeated keys in memory storage, ignored options, `req.file` and `req.files`, and cleanup after failed uploads. The package's behaviour is unchanged.
 
