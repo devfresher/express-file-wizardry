@@ -11,8 +11,9 @@ export interface FileType {
   /** Other MIME types browsers send for this kind of file. */
   readonly aliases?: readonly string[];
   /**
-   * Checks the first bytes of the file (up to 4,100). Without it, only the client's label is
-   * compared and the file is reported as `verification: 'none'`.
+   * Checks the first bytes of the file. `head` is the whole file if it is shorter than 4,100 bytes, and
+   * otherwise at least 4,100 bytes, often more. Without it, only the client's label is compared and the
+   * file is reported as `verification: 'none'`.
    */
   readonly matches?: (head: Buffer) => boolean;
 }

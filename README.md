@@ -24,11 +24,11 @@ app.post('/avatar', avatar, (req, res) => {
 app.listen(3000);
 ```
 
-Your route only runs if the upload succeeded: a real image, at most 5 MB, safely stored. Anything else goes to your Express error handler with the right status code, and nothing is left in storage.
+Your route only runs if the upload succeeded: a real image, at most 5 MB, safely stored. Anything else goes to your Express error handler with the right status code, and files already stored from that upload are removed.
 
-- **Checks content, not labels.** A program renamed to `photo.png` is rejected before it is stored.
-- **Cleans up.** If one file fails or the client disconnects, files already stored from that request are removed.
-- **Streams.** Large files go to disk or the cloud without being held in memory.
+- **Checks content, not labels.** A program renamed to `photo.png` is rejected before it is stored. If the rule accepts what the file really is, it is stored as that type.
+- **Cleans up.** If one file fails or the client disconnects during the upload, files already stored from that request are removed.
+- **Streams.** Large files go to disk, S3 or Azure without being held in memory. Cloudinary storage sends them in buffered parts.
 - **Small.** `multer` is the only dependency. Cloud packages are installed only if you use them.
 - **Typed.** `avatar.get(req)` knows what your rule and storage provide.
 
@@ -87,7 +87,7 @@ app.post('/articles', article, (req, res) => {
 });
 ```
 
-Text fields are in `req.body`. `req.file` and `req.files` are filled in too, as with multer, and typed without `@types/multer`. Prefer `.get(req)`: its types match your storage and rules.
+Text fields are in `req.body`. `req.file` and `req.files` are filled in too, in the same places as with multer, and typed without `@types/multer`. Their entries have the [properties below](#what-you-get-for-each-file), and no `filename`, `destination` or `encoding`. Use `key` instead of `filename`. If your project also loads `@types/multer`, TypeScript still lists those three properties, but they are `undefined` at runtime. Prefer `.get(req)`: its types match your storage and rules.
 
 ## Rules
 
@@ -95,7 +95,7 @@ Text fields are in `req.body`. `req.file` and `req.files` are filled in too, as 
 |---|---|---|
 | `accept` | Required | The file types to allow |
 | `maxSize` | `'10mb'` | Largest size of each file: bytes, or a string such as `'500kb'` |
-| `maxFiles` | `10` | Most files in the field, for `array` and `fields` |
+| `maxFiles` | `10` for `array` | Most files in the field. A `fields` rule without it takes one file |
 | `optional` | `false` | Allow the request to leave the file out |
 | `allowEmpty` | `false` | Allow files of 0 bytes |
 | `key` | Random | Chooses where the file is stored. See [File names and keys](#file-names-and-keys) |
@@ -117,7 +117,7 @@ const photos = upload.array('photos', { accept: 'image' }, { maxTotalSize: '30mb
 
 By default, the whole request may be as large as all its files at their largest, plus 1 MB for text fields.
 
-Mistakes in options throw an error when your app starts, not when a user uploads something.
+Mistakes in uploader options and rules throw an error when your app starts, not when a user uploads something. `memory()`, `disk()` and `defineFileType()` ignore options they do not know at runtime, so check their spelling.
 
 ## What you get for each file
 
@@ -134,7 +134,7 @@ Each storage adds its own: `buffer` (memory), `path` (disk), `bucket` and `etag`
 
 ## Storage
 
-Without a `storage` option, files are kept in memory as `file.buffer`. Memory storage refuses rules above 50 MB for each file, unless you raise `memory({ maxFileSize })`.
+Without a `storage` option, files are kept in memory as `file.buffer`. Memory storage refuses rules above 50 MB for each file, unless you raise `memory({ maxFileSize })`. It keeps no record of keys, so two files can have the same key.
 
 ### Disk
 
@@ -157,7 +157,7 @@ const upload = createUploader({
 ```
 
 - Files are private unless your bucket says otherwise.
-- Everything except images, audio, video, PDFs and plain text is stored as a download, so an HTML or SVG file cannot run on your storage domain. Azure storage does the same.
+- Everything except images other than SVG, audio, video, PDFs and plain text is stored as a download. This includes SVG and HTML, so they cannot run on your storage domain. Azure storage does the same.
 - `params` adds S3 settings to every file, such as `{ CacheControl: 'max-age=3600' }`.
 - Compatible services work through the client's `endpoint` option. If yours does not support conditional writes, set `overwrite: true`.
 - The credentials need `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload`.
@@ -174,6 +174,7 @@ const upload = createUploader({ storage: cloudinary({ client }) });
 
 - **Files are public to anyone with the URL.** Names are random, so URLs cannot be guessed. With `access: 'authenticated'`, files only open through URLs you sign, and there is no `url` property.
 - Images are stored as images, video and audio as video, and everything else as raw files.
+- Files are sent in buffered parts of 6 to 20 MB, one part at a time. Each part is collected in memory before it is sent, and a file smaller than one part is collected whole.
 - Cloudinary itself refuses some files, such as `.bin` and empty ones. It may also block opening PDF and ZIP files until you allow that in its security settings.
 - `params` adds Cloudinary upload options to every file, such as `{ tags: ['avatar'] }`.
 
@@ -190,6 +191,7 @@ const upload = createUploader({ storage: azure({ container: service.getContainer
 ```
 
 - Files are private unless your container allows public access.
+- SVG, HTML and other files that could run on your storage domain are stored as downloads, as with S3.
 - `params` adds Azure settings to every file, such as `{ metadata: { source: 'form' } }`.
 
 For anything else, [write your own storage](docs/custom-storage.md). It takes two functions.
@@ -207,7 +209,7 @@ const upload = createUploader({
 
 It receives `req`, `file` and a random `id`, and may be async. Unsafe keys, such as ones containing `..`, are rejected.
 
-A file never replaces an existing one with the same key, so the upload fails instead. For the cloud storages you can allow it with `overwrite: true`. Be careful with that: if the request then fails, the new file is removed and the old one is gone.
+On disk and in the cloud storages, a file never replaces an existing one with the same key, so the upload fails instead. Memory storage does not check for repeated keys. For the cloud storages you can allow it with `overwrite: true`. Be careful with that: if the request then fails, the new file is removed and the old one is gone.
 
 ## Deleting files
 
@@ -217,7 +219,7 @@ await upload.remove(savedKey);
 
 This succeeds if the file is already gone. If a route has its own storage, pass the file itself instead of its key.
 
-If your handler turns a request down after the upload, remove its files yourself. The [form example](examples/article-form.ts) shows how.
+Files are only cleaned up automatically while the upload itself is running. Once your handler runs, the files stay stored. If your handler fails or turns the request down, remove them yourself. The [form example](examples/article-form.ts) shows how.
 
 ## Errors
 
@@ -240,6 +242,8 @@ app.use(onError);
 ```
 
 `message` is always safe to show. `cause` holds the original error, which can contain internal details, so log it but never send it.
+
+Cleaning up after a failed upload can fail too, for example if storage is unavailable. Those files stay in storage, and the failures are listed in `error.cleanupErrors`. Log them, but never send them. If an error thrown by your own `key` function stops the upload, that error is passed on as it is, without `cleanupErrors`.
 
 | `errorCode` | Status | Meaning |
 |---|---|---|

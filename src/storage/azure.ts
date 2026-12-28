@@ -44,8 +44,8 @@ export interface AzureFile {
 
 /**
  * Streams files to Azure Blob Storage. Files are private unless your container allows public access.
- * Everything except images, audio, video, PDFs and plain text is stored as a download, so that HTML, SVG
- * and similar files cannot run as pages on your storage domain.
+ * Everything except images other than SVG, audio, video, PDFs and plain text is stored as a download, so
+ * that HTML, SVG and similar files cannot run as pages on your storage domain.
  */
 export const azure = (options: AzureOptions): StorageAdapter<AzureFile> => {
   assertOptions(options, ['container', 'overwrite', 'params'], 'azure');

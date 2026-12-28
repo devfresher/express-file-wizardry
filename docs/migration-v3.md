@@ -58,9 +58,9 @@ const upload = createUploader({
 
 These can surprise you even if your code still compiles:
 
-- **Files are limited to 10 MB by default**, and `multiFile` routes to 10 files. Version 2 had no size limit unless you set one. Set `maxSize` and `maxFiles` if you need more.
+- **Files are limited to 10 MB by default**, and `array` routes, which replace `multiFile`, to 10 files. A `fields` rule without `maxFiles` takes one file. Version 2 had no size limit unless you set one. Set `maxSize` and `maxFiles` if you need more.
 - **Empty files are rejected.** A file of 0 bytes is refused unless you set `allowEmpty: true`.
-- **Content is checked.** A file renamed to an allowed extension, such as a program named `photo.png`, is refused. Files with the wrong label, which version 2 accepted, are now rejected or stored as what they really are.
+- **Content is checked.** A file renamed to an allowed extension is refused if the rule does not accept what it really is, such as a program named `photo.png`. If the rule accepts that type, the file is stored under its detected type: a PNG named `report.pdf` is stored as a PNG when you accept images.
 - **A request without files is rejected**, also for several files. Use `optional: true` to allow it.
 - **S3 files are private.** Version 2 made them public by default. Existing files do not change.
 - **Status codes are more precise:** 413 for size and 415 for type, instead of whatever your route sent.
@@ -107,6 +107,8 @@ These can surprise you even if your code still compiles:
 | Cloudinary: `path` | `url` |
 | Cloudinary: `filename` | `publicId` |
 | `encoding` | Removed |
+
+`req.file` and `req.files` still work, but their entries have no `filename`, `destination` or `encoding`. Use `key` where you used `filename`.
 
 ## Deleting files stored by version 2
 
