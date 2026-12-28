@@ -161,7 +161,7 @@ const upload = createUploader({
 - Files are private unless your bucket says otherwise.
 - Everything except images other than SVG, audio, video, PDFs and plain text is stored as a download. This includes SVG and HTML, so they cannot run on your storage domain. Azure storage does the same.
 - `params` adds S3 settings to every file, such as `{ CacheControl: 'max-age=3600' }`.
-- Compatible services work through the client's `endpoint` option. If yours does not support conditional writes, set `overwrite: true`.
+- Compatible services work through the client's `endpoint` option. MinIO has been tested with the same checks as the local S3 tests. If a service does not support conditional writes, set `overwrite: true`.
 - The credentials need `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload`.
 
 ### Cloudinary
