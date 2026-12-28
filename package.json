@@ -41,7 +41,7 @@
   "bugs": {
     "url": "https://github.com/devfresher/express-file-wizardry/issues"
   },
-  "homepage": "https://github.com/devfresher/express-file-wizardry#readme",
+  "homepage": "https://filewizardry.pages.dev",
   "devDependencies": {
     "@aws-sdk/client-s3": "^3.1197.0",
     "@aws-sdk/lib-storage": "^3.1197.0",

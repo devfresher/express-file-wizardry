@@ -6,6 +6,7 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ### Documentation
 
+- The README links to the documentation on [the File Wizardry website](https://filewizardry.pages.dev/docs), and the package homepage points to the website.
 - Corrected the descriptions of `maxFiles`, custom `matches`, renamed files, SVG downloads, Cloudinary uploads, repeated keys in memory storage, ignored options, `req.file` and `req.files`, and cleanup after failed uploads. The package's behaviour is unchanged.
 
 ## 3.0.0
