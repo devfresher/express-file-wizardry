@@ -41,7 +41,20 @@ const sample = () => {
 const app = express();
 app.post('/', middleware(), async (req, res, next) => {
   try {
-    const received = req.file ? [req.file] : ((req.files ?? []) as Express.Multer.File[]);
+    const rawFiles = req.file ? [req.file] : req.files;
+    const received = rawFiles == null ? [] : Array.isArray(rawFiles) ? rawFiles : null;
+    if (
+      received == null ||
+      received.some(
+        (file) =>
+          typeof file !== 'object' ||
+          file == null ||
+          typeof (file as Express.Multer.File).size !== 'number' ||
+          (storage === 'disk' && typeof (file as Express.Multer.File).path !== 'string'),
+      )
+    ) {
+      throw new Error('malformed upload');
+    }
     if (received.length !== files || received.some((file) => file.size !== size)) {
       throw new Error('unexpected upload');
     }
