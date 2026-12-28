@@ -31,7 +31,7 @@ export interface FileRule {
 }
 
 export interface ArrayRule extends FileRule {
-  /** Most files allowed in this field. Default: 10. */
+  /** Most files allowed in this field. Default: 10 for `array`. A `fields` rule without it takes one file. */
   maxFiles?: number;
 }
 

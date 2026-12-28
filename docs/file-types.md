@@ -27,7 +27,7 @@ Read [Serving files safely](security.md#serving-files-safely) before you allow S
 
 ## How files are checked
 
-The first 4 KB of each file are examined before anything is stored. The client's file name and MIME type are never proof. They only help to choose between types that look the same.
+The first 4 KB of each file are examined before anything is stored. Your own `matches` functions can receive more, as [described below](#types-this-package-does-not-know). The client's file name and MIME type are never proof. They only help to choose between types that look the same.
 
 `file.verification` tells you how sure the result is:
 
@@ -84,4 +84,6 @@ const glb = defineFileType({
 const model = upload.single('model', { accept: glb, maxSize: '100mb' });
 ```
 
-`matches` receives up to the first 4,100 bytes. It must return `true` itself, not a promise. The file is then accepted as this type with `verification: 'signature'`, so make it strict. The first extension is the one used for stored files.
+`matches` receives the start of the file. A file shorter than 4,100 bytes is passed whole. A longer one is passed as the chunks received so far, which is at least 4,100 bytes and often around 64 KB. The length varies between requests, so look only at the bytes you need. `matches` must return `true` itself, not a promise. The file is then accepted as this type with `verification: 'signature'`, so make it strict. The first extension is the one used for stored files.
+
+`defineFileType()` ignores options it does not know at runtime. A misspelt `matches` leaves the type without a content check.

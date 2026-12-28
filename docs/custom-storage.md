@@ -55,7 +55,7 @@ The stream has no known size in advance. If your service needs one, collect the 
 
 ## `remove(key)`
 
-Deletes a file. It must succeed if the file is already gone, and reject if deleting failed.
+Deletes a file. It must succeed if the file is already gone, and reject if deleting failed. If it rejects while a failed upload is being cleaned up, the error is listed in the `UploadError`'s `cleanupErrors`.
 
 ## `maxFileSize`
 

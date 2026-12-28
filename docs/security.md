@@ -5,8 +5,8 @@
 - Checks the content of every file before storing it. See [File types](file-types.md).
 - Limits the size of each file and of the whole request, the number of files and text fields, and how deeply field names can nest (5 levels, and lists of 100).
 - Stores files under random names. The client's file name is never used as a path.
-- Removes everything it stored if any part of the request fails.
-- Never replaces an existing file, unless you allow it.
+- Removes what it stored if any part of the upload fails. This covers only the upload itself: if your handler fails afterwards, remove the files yourself. Removing can fail too, and those failures are listed in the `UploadError`'s `cleanupErrors`.
+- Never replaces an existing file on disk or in the cloud storages, unless you allow it. Memory storage does not check for repeated keys.
 - Passes every failure to your error handler, so a route cannot run by mistake after a failed upload.
 - Keeps internal details, such as paths and bucket names, out of error messages.
 
@@ -49,7 +49,7 @@ A file that is harmless to store can be harmful to open on your domain. A script
 
 - **Do not store uploads in a folder served by `express.static()`.** Send them from a route that checks access.
 - **Set `X-Content-Type-Options: nosniff`**, so browsers do not guess another type.
-- **Prefer downloads**, with `Content-Disposition: attachment`, for everything except images, audio and video.
+- **Prefer downloads**, with `Content-Disposition: attachment`, for everything except images other than SVG, audio and video.
 - **Use a separate domain for user files** if you can, such as `myapp-files.com` for `myapp.com`.
 
 ```ts
@@ -62,7 +62,7 @@ app.get('/files/:key', (req, res, next) => {
 });
 ```
 
-S3 and Azure storage mark everything except images, audio, video, PDFs and plain text as a download. **Cloudinary and disk storage do not.** For disk, use a route like the one above. If you serve Cloudinary from your own domain, do not accept HTML, SVG or XML there.
+S3 and Azure storage mark everything except images other than SVG, audio, video, PDFs and plain text as a download, so SVG is a download too. **Cloudinary and disk storage do not.** For disk, use a route like the one above. If you serve Cloudinary from your own domain, do not accept HTML, SVG or XML there.
 
 ### Treat client values as untrusted
 
@@ -84,6 +84,7 @@ This package does not scan files. If other people will open them, store new file
 
 - **S3:** if the server stops during a large upload, unfinished parts stay in the bucket and cost money. Add a lifecycle rule that aborts incomplete multipart uploads after a day.
 - **Azure:** unfinished blocks are deleted by Azure after a week.
+- **Cloudinary:** files are sent in buffered parts of up to 20 MB, and each part is collected in memory before it is sent.
 - **All cloud storages:** if the connection drops after a file is saved but before the service replies, the upload is reported as failed and the file can stay behind. If this matters to you, regularly compare your storage with the keys in your database.
 - **Give the app only the access it needs:** writing and deleting in one bucket or container.
 
