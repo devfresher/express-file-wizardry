@@ -2,21 +2,24 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
-## 3.0.0 (release candidate)
+## 3.0.0
 
-A rewrite with a new API. See the [migration guide](docs/migration-v3.md).
+A rewrite. The API is new, so read the [migration guide](docs/migration-v3.md) before upgrading from 2.x. Version 2 stays available as `npm install express-file-wizardry@2`, and gets security fixes for six months after this release.
 
-- One call sets up a route: `createUploader()` with `single`, `array` or `fields`, and typed files from `.get(req)`.
-- Failed uploads go to your Express error handler, so a route can no longer run by mistake after one.
-- `req.file` and `req.files` are still filled in, and are typed without installing `@types/multer`.
-- Files are limited to 10 MB by default, and fields to 10 files.
-- File types are checked from the content of each file, before it is stored.
-- `multer` is the only dependency. Memory and disk storage are included. S3 storage is in `express-file-wizardry/s3`, and needs `@aws-sdk/client-s3` and `@aws-sdk/lib-storage` installed. Cloudinary storage is in `express-file-wizardry/cloudinary`, and needs `cloudinary` 2.7 or later.
-- New: Azure Blob Storage, in `express-file-wizardry/azure`. It needs `@azure/storage-blob` installed.
+### Upgrading from 2.x
+
+- Set up a route with `createUploader()` and `single`, `array` or `fields`. Read the stored file with `.get(req)`.
+- A failed upload goes to your Express error handler, and the route does not run. `req.fileValidationError` is never set. Remove those checks.
+- The error is an `UploadError`, with `status` and `errorCode`. It has no `code`. If your error handler reads another field, convert the error in `onError`.
+- Each file is limited to 10 MB by default, and a field to 10 files. A file of 0 bytes is rejected unless you set `allowEmpty: true`. Version 2 had no size limit unless you set one, and accepted empty files.
+- The content of each file is checked before it is stored. A file renamed to an allowed extension is refused. Version 2 trusted the type the client claimed.
+- `req.file` and `req.files` are still filled in. They are typed without installing `@types/multer`.
+- `multer` is the only dependency. A clean install no longer pulls in the AWS or Cloudinary packages. Memory and disk storage are included. For S3, import `express-file-wizardry/s3` and install `@aws-sdk/client-s3` and `@aws-sdk/lib-storage`. For Cloudinary, import `express-file-wizardry/cloudinary` and install `cloudinary` 2.7 or later.
+- Azure Blob Storage is new, in `express-file-wizardry/azure`. It needs `@azure/storage-blob`.
 - Files stored in S3 are private by default. Version 2 made them public.
-- S3 and Azure store everything except images, audio, video, PDFs and plain text as downloads, so uploaded pages cannot run on your storage domain.
+- S3 and Azure store everything except images, audio, video, PDFs and plain text as downloads, so an uploaded page cannot run on your storage domain.
 - Cloudinary stores PDFs and other documents as raw files. A stored file's `key` is all you need to delete it.
-- Requires Node.js 22 or later.
+- Requires Node.js 22 or later. If you use TypeScript, it requires 5.0 or later.
 
 ## 2.2.0
 

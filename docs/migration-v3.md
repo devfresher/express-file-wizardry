@@ -5,6 +5,7 @@ Version 3 has a new API, because the old one could not be made safe without brea
 ## Before you start
 
 - You need Node.js 22 or later.
+- If you use TypeScript, you need 5.0 or later. TypeScript 4.9 cannot read the package's types.
 - Cloud packages are no longer included. [Install the one you use](../README.md#install).
 - You no longer need `@types/multer`, unless your own code uses `multer` too.
 - Version 2 stays available: `npm install express-file-wizardry@2`. It gets security fixes for six months after 3.0.0 is released.
@@ -43,12 +44,23 @@ app.post('/avatar', avatar, (req, res) => {
 
 **Remove every `req.fileValidationError` check.** It is never set any more. Failed uploads go to your [error handler](../README.md#errors), and the route does not run.
 
+## Errors
+
+An `UploadError` has `status` and `errorCode`. It has no `code`. If your error handler reads some other field, convert the error in `onError`:
+
+```ts
+const upload = createUploader({
+  onError: (error) => Object.assign(new AppError(error.message, error.status), { code: error.errorCode }),
+});
+```
+
 ## What changes without an error
 
 These can surprise you even if your code still compiles:
 
-- **Files are limited to 10 MB**, and `multiFile` routes to 10 files. Version 2 had no limits. Set `maxSize` and `maxFiles` if you need more.
-- **Content is checked.** Files with the wrong label, which version 2 accepted, are now rejected or stored as what they really are.
+- **Files are limited to 10 MB by default**, and `multiFile` routes to 10 files. Version 2 had no size limit unless you set one. Set `maxSize` and `maxFiles` if you need more.
+- **Empty files are rejected.** A file of 0 bytes is refused unless you set `allowEmpty: true`.
+- **Content is checked.** A file renamed to an allowed extension, such as a program named `photo.png`, is refused. Files with the wrong label, which version 2 accepted, are now rejected or stored as what they really are.
 - **A request without files is rejected**, also for several files. Use `optional: true` to allow it.
 - **S3 files are private.** Version 2 made them public by default. Existing files do not change.
 - **Status codes are more precise:** 413 for size and 415 for type, instead of whatever your route sent.
