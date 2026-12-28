@@ -2,6 +2,12 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Documentation
+
+- `npm run bench` compares memory and disk uploads with plain Multer. The [benchmark guide](docs/benchmarks.md) describes the method.
+
 ## 3.1.0
 
 ### Added

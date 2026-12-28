@@ -16,7 +16,9 @@
     "check:package": "node scripts/check-package.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "pretest:storage": "npm run build",
-    "test:storage": "node --test \"test/docker/*.test.mts\""
+    "test:storage": "node --test \"test/docker/*.test.mts\"",
+    "prebench": "npm run build",
+    "bench": "node test/bench/run.mts"
   },
   "repository": {
     "type": "git",
